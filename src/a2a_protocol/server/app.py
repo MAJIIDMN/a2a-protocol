@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from a2a.plugins.manager import sequential
 from a2a.server.agent_execution import AgentExecutor
+from a2a.server.context import ServerCallContext
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.routes import create_agent_card_routes, create_jsonrpc_routes, create_rest_routes
+from a2a.server.routes.common import DefaultServerCallContextBuilder
 from a2a.server.tasks import TaskStore
 from a2a.types import AgentCard
 from starlette.applications import Starlette
@@ -21,6 +23,7 @@ from a2a_protocol.auth import (
     sign_card,
     token_route,
 )
+from a2a_protocol.server.access_log import AccessLogMiddleware
 from a2a_protocol.server.scopes import ScopePlugin
 
 CARD_PATH = "/.well-known/agent-card.json"
@@ -28,6 +31,15 @@ TOKEN_PATH = "/oauth/token"
 HEALTH_PATH = "/healthz"
 RPC_PATH = "/a2a"
 REST_PREFIX = "/a2a/rest"
+
+
+class _ContextBuilder(DefaultServerCallContextBuilder):
+    """Drops the Authorization header from the call context; the a2a-sdk logs that context at DEBUG."""
+
+    def build(self, request: Request) -> ServerCallContext:
+        context = super().build(request)
+        context.state["headers"].pop("authorization", None)
+        return context
 
 
 async def _health(request: Request) -> JSONResponse:
@@ -54,11 +66,12 @@ def create_hub_app(
         *create_agent_card_routes(signed, card_url=CARD_PATH),
         token_route(auth_server, path=TOKEN_PATH),
         Route(HEALTH_PATH, _health),
-        *create_jsonrpc_routes(handler, rpc_url=RPC_PATH),
-        *create_rest_routes(handler, path_prefix=REST_PREFIX),
+        *create_jsonrpc_routes(handler, rpc_url=RPC_PATH, context_builder=_ContextBuilder()),
+        *create_rest_routes(handler, context_builder=_ContextBuilder(), path_prefix=REST_PREFIX),
     ]
     app = Starlette(routes=routes)
     app.add_middleware(
         BearerAuthMiddleware, verifier=verifier, public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH)
     )
+    app.add_middleware(AccessLogMiddleware)  # outermost, so rejected requests are logged too
     return app
