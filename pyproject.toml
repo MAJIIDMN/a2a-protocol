@@ -22,7 +22,7 @@ dependencies = [
     "anyio>=4.6",
     "httpx>=0.28",
     "alembic>=1.14",
-    "mcp>=1.10",
+    "mcp>=2.4,<3",
     "pyyaml>=6",
 ]
 

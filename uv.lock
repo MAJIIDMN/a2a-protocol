@@ -48,7 +48,7 @@ requires-dist = [
     { name = "anyio", specifier = ">=4.6" },
     { name = "cryptography", specifier = ">=43" },
     { name = "httpx", specifier = ">=0.28" },
-    { name = "mcp", specifier = ">=1.10" },
+    { name = "mcp", specifier = ">=2.4,<3" },
     { name = "pyjwt", specifier = ">=2.10" },
     { name = "pyyaml", specifier = ">=6" },
     { name = "starlette", specifier = ">=0.46" },
