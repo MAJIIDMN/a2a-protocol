@@ -55,6 +55,78 @@ revoked_agents = sa.Table(
     sa.Column("cutoff", sa.Double, nullable=False),
 )
 
+agents = sa.Table(
+    "agents",
+    metadata,
+    sa.Column("agent_id", sa.String(200), primary_key=True),
+    sa.Column("card", sa.JSON, nullable=True),
+    sa.Column("updated_at", sa.Double, nullable=False),
+)
+
+group_members = sa.Table(
+    "group_members",
+    metadata,
+    sa.Column("group_name", sa.String(200), primary_key=True),
+    sa.Column("agent_id", sa.String(200), primary_key=True, index=True),
+)
+
+aliases = sa.Table(
+    "aliases",
+    metadata,
+    sa.Column("alias", sa.String(200), primary_key=True),
+    sa.Column("agent_id", sa.String(200), nullable=False),
+)
+
+inbox_items = sa.Table(
+    "inbox_items",
+    metadata,
+    sa.Column("seq", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("item_id", sa.String(64), nullable=False, unique=True),
+    sa.Column("agent_id", sa.String(200), nullable=False),
+    sa.Column("kind", sa.String(16), nullable=False),
+    sa.Column("task_id", sa.String(200), nullable=False, index=True),
+    sa.Column("context_id", sa.String(200), nullable=False),
+    sa.Column("sender", sa.String(200), nullable=False),
+    sa.Column("payload", sa.JSON, nullable=False),
+    sa.Column("created_at", sa.Double, nullable=False),
+    sa.Column("attempts", sa.Integer, nullable=False, default=0),
+    sa.Column("state", sa.String(16), nullable=False, default="pending"),
+    sa.Index("ix_inbox_items_agent_state", "agent_id", "state"),
+)
+
+presence = sa.Table(
+    "presence",
+    metadata,
+    sa.Column("agent_id", sa.String(200), primary_key=True),
+    sa.Column("status", sa.String(16), nullable=False),
+    sa.Column("note", sa.String(200), nullable=True),
+    sa.Column("auto_run", sa.Boolean, nullable=False, default=False),
+    sa.Column("active_tasks", sa.Integer, nullable=False, default=0),
+    sa.Column("last_seen", sa.Double, nullable=False),
+    sa.Column("since", sa.Double, nullable=False),
+)
+
+files = sa.Table(
+    "files",
+    metadata,
+    sa.Column("file_id", sa.String(64), primary_key=True),
+    sa.Column("context_id", sa.String(200), nullable=False, index=True),
+    sa.Column("name", sa.String(400), nullable=False),
+    sa.Column("media_type", sa.String(200), nullable=False),
+    sa.Column("size_bytes", sa.BigInteger, nullable=False),
+    sa.Column("sha256", sa.String(64), nullable=False),
+    sa.Column("created_by", sa.String(200), nullable=False),
+    sa.Column("created_at", sa.Double, nullable=False),
+    sa.Column("completed_at", sa.Double, nullable=True),
+)
+
+context_participants = sa.Table(
+    "context_participants",
+    metadata,
+    sa.Column("context_id", sa.String(200), primary_key=True),
+    sa.Column("agent_id", sa.String(200), primary_key=True),
+)
+
 
 class SqlClientRegistry:
     def __init__(self, engine: AsyncEngine) -> None:
@@ -152,3 +224,27 @@ async def migrate(engine: AsyncEngine, revision: str = "head", *, downgrade: boo
     step = command.downgrade if downgrade else command.upgrade
     async with engine.begin() as conn:
         await conn.run_sync(lambda connection: step(_alembic_config(connection), revision))
+
+
+async def add_participants(engine: AsyncEngine, context_id: str, agent_ids: Iterable[str]) -> None:
+    async with engine.begin() as conn:
+        known = set(
+            (
+                await conn.execute(
+                    sa.select(context_participants.c.agent_id).where(
+                        context_participants.c.context_id == context_id
+                    )
+                )
+            ).scalars()
+        )
+        rows = [{"context_id": context_id, "agent_id": a} for a in set(agent_ids) - known]
+        if rows:
+            await conn.execute(context_participants.insert(), rows)
+
+
+async def is_participant(engine: AsyncEngine, context_id: str, agent_id: str) -> bool:
+    query = sa.select(context_participants.c.agent_id).where(
+        context_participants.c.context_id == context_id, context_participants.c.agent_id == agent_id
+    )
+    async with engine.connect() as conn:
+        return (await conn.execute(query)).first() is not None
