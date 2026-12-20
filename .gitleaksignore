@@ -1,2 +1,3 @@
-# A type alias (PrivateKey = Ed25519PrivateKey | EllipticCurvePrivateKey), not a secret.
+# False positives: a type alias in keys.py, and an older wording of this comment.
 d3f144c8c59a68ea2e23bdb5602816c0cb1b8605:src/a2a_protocol/auth/keys.py:generic-api-key:15
+2670cabce04777443dbe3126e64b7c21f0cb6f0e:.gitleaksignore:generic-api-key:1
