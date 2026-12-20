@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+import httpx
 import yaml
 
 from a2a_protocol.auth import AgentKey
@@ -254,9 +255,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     os.environ.setdefault("A2A_CONFIG", args.config)
 
+    if args.run is _hook and os.environ.get("A2A_WORKER"):
+        return 0  # a worker's own Claude run must not read the inbox the worker is serving
+
     async def go() -> Any:
-        async with HubClient.from_config(ClientConfig.load(Path(args.config).expanduser())) as client:
-            return await args.run(client, args)
+        config = ClientConfig.load(Path(args.config).expanduser())
+        # A hook runs before every prompt: fail fast when the hub is unreachable.
+        http = httpx.AsyncClient(timeout=5) if args.run is _hook else None
+        async with HubClient.from_config(config, http) as client:
+            try:
+                return await args.run(client, args)
+            finally:
+                if http is not None:
+                    await http.aclose()
 
     try:
         result = anyio.run(go)
