@@ -1,0 +1,102 @@
+# Extension: context-snapshot
+
+- **URI:** `https://a2a.majiidmn.tech/ext/context-snapshot/v1`
+- **Kind:** profile + method
+- **Status:** draft, awaiting owner approval
+
+## Purpose
+
+A long-running piece of work (a "session") has state that is not code: the goal, decisions made,
+what is done, what is open. This extension stores that state as a versioned **snapshot** attached
+to the work's `contextId`, so another agent on another machine can continue from it. Snapshots
+are A2A artifacts; nothing outside the core data model is invented.
+
+Project rules that should live with the code (build commands, conventions) belong in the repo's
+`AGENTS.md`, not in snapshots.
+
+## Declaration
+
+```json
+{
+  "uri": "https://a2a.majiidmn.tech/ext/context-snapshot/v1",
+  "description": "Versioned working-state snapshots per contextId",
+  "required": false,
+  "params": { "maxSnapshotBytes": 262144, "historyLimit": 50 }
+}
+```
+
+## Snapshot format
+
+A snapshot is a core `Artifact`:
+
+```json
+{
+  "artifactId": "snap-<contextId>-v3",
+  "name": "context snapshot v3",
+  "parts": [ { "text": "# Session: job-hunt\n...", "mediaType": "text/markdown" } ],
+  "metadata": {
+    "contextSnapshot": {
+      "contextId": "string",
+      "version": 3,
+      "parentVersion": 2,
+      "author": "laptop.job-hunt",
+      "createdAt": "RFC 3339",
+      "reason": "session-end | handoff | manual | import",
+      "title": "job-hunt"
+    }
+  }
+}
+```
+
+Media type of the content: `application/vnd.a2a.context-snapshot+markdown` in
+`metadata.contextSnapshot.mediaType`; the part itself uses `text/markdown` so any client can show
+it.
+
+Recommended sections in the markdown: Goal, Current state, Decisions, Open items, Rules,
+Pointers (repos, files, URLs). Secrets MUST NOT be written into snapshots.
+
+## Methods
+
+### `context/Snapshot`
+
+Saves a new version.
+
+- Request: `{ "contextId": "string", "parentVersion": n | null, "title"?, "reason", "markdown": "string" }`
+- `parentVersion` MUST equal the current latest version (`null` for the first snapshot).
+  Otherwise the hub rejects the save with 4161 and returns the latest version so the caller can
+  merge. This stops two agents from silently overwriting each other.
+- Response: the stored snapshot `Artifact`.
+- Effect: participants of the context subscribed to events receive an inbox item or push
+  notification of type `context.snapshot.created` with `{contextId, version, author}`.
+
+### `context/Latest`
+
+- Request: `{ "contextId": "string" }` or `{ "title": "string" }` (latest context with that title
+  the caller can see)
+- Response: the snapshot `Artifact`, or error 4160.
+
+### `context/History`
+
+- Request: `{ "contextId": "string", "pageSize"?, "pageToken"? }`
+- Response: `{ "snapshots": [ metadata only, newest first ], "nextPageToken"? }`
+
+### `context/Get`
+
+- Request: `{ "contextId": "string", "version": n }`
+- Response: the snapshot `Artifact`.
+
+## Errors
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| 4160 | 404 | No snapshot / context not visible |
+| 4161 | 409 | `parentVersion` is stale; `data.latestVersion` holds the current one |
+| 4162 | 413 | Snapshot larger than `maxSnapshotBytes` |
+| 4163 | 422 | Possible secret detected in the snapshot |
+
+## Security
+
+- Scopes: `tasks:read` to read, `tasks:send` to save.
+- Only participants of the context can read or write its snapshots.
+- Hubs SHOULD scan snapshots for obvious secrets (private key headers, common token prefixes)
+  and reject them with error 4163.
