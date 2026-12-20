@@ -125,6 +125,85 @@ context_participants = sa.Table(
     metadata,
     sa.Column("context_id", sa.String(200), primary_key=True),
     sa.Column("agent_id", sa.String(200), primary_key=True),
+    sa.Column("role", sa.String(16), nullable=False, server_default="participant"),
+)
+
+context_owners = sa.Table(
+    "context_owners",
+    metadata,
+    sa.Column("context_id", sa.String(200), primary_key=True),
+    sa.Column("owner", sa.String(200), nullable=False),
+)
+
+approvals = sa.Table(
+    "approvals",
+    metadata,
+    sa.Column("request_id", sa.String(200), primary_key=True),
+    sa.Column("task_id", sa.String(200), nullable=False),
+    sa.Column("context_id", sa.String(200), nullable=False, index=True),
+    sa.Column("agent_id", sa.String(200), nullable=False),
+    sa.Column("sender", sa.String(200), nullable=False),
+    sa.Column("request", sa.JSON, nullable=False),
+    sa.Column("state", sa.String(16), nullable=False, index=True),
+    sa.Column("decision", sa.JSON, nullable=True),
+    sa.Column("created_at", sa.Double, nullable=False),
+    sa.Column("expires_at", sa.Double, nullable=False),
+)
+
+audit_log = sa.Table(
+    "audit_log",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("ts", sa.Double, nullable=False, index=True),
+    sa.Column("actor", sa.String(200), nullable=False),
+    sa.Column("token_id", sa.String(200), nullable=False),
+    sa.Column("action", sa.String(100), nullable=False),
+    sa.Column("target", sa.String(400), nullable=False),
+    sa.Column("details", sa.JSON, nullable=False),
+)
+
+snapshots = sa.Table(
+    "snapshots",
+    metadata,
+    sa.Column("context_id", sa.String(200), primary_key=True),
+    sa.Column("version", sa.Integer, primary_key=True),
+    sa.Column("author", sa.String(200), nullable=False),
+    sa.Column("created_at", sa.Double, nullable=False),
+    sa.Column("reason", sa.String(32), nullable=False),
+    sa.Column("title", sa.String(200), nullable=True, index=True),
+    sa.Column("markdown", sa.Text, nullable=False),
+)
+
+handoff_offers = sa.Table(
+    "handoff_offers",
+    metadata,
+    sa.Column("offer_id", sa.String(64), primary_key=True),
+    sa.Column("context_id", sa.String(200), nullable=False, index=True),
+    sa.Column("from_agent", sa.String(200), nullable=False),
+    sa.Column("to_agent", sa.String(200), nullable=False),
+    sa.Column("summary", sa.Text, nullable=False),
+    sa.Column("snapshot_version", sa.Integer, nullable=False),
+    sa.Column("note", sa.Text, nullable=True),
+    sa.Column("state", sa.String(16), nullable=False),
+    sa.Column("expires_at", sa.Double, nullable=False),
+)
+
+groups = sa.Table(
+    "groups",
+    metadata,
+    sa.Column("group_id", sa.String(200), primary_key=True),
+    sa.Column("description", sa.Text, nullable=False, server_default=""),
+    sa.Column("send_policy", sa.String(16), nullable=False, server_default="members"),
+)
+
+group_sends = sa.Table(
+    "group_sends",
+    metadata,
+    sa.Column("group_send_id", sa.String(64), primary_key=True),
+    sa.Column("agent_id", sa.String(200), primary_key=True),
+    sa.Column("task_id", sa.String(200), nullable=False),
+    sa.Column("sender", sa.String(200), nullable=False),
+    sa.Column("group_id", sa.String(200), nullable=False),
 )
 
 
@@ -248,3 +327,31 @@ async def is_participant(engine: AsyncEngine, context_id: str, agent_id: str) ->
     )
     async with engine.connect() as conn:
         return (await conn.execute(query)).first() is not None
+
+
+async def owner_of(engine: AsyncEngine, context_id: str) -> str | None:
+    query = sa.select(context_owners.c.owner).where(context_owners.c.context_id == context_id)
+    async with engine.connect() as conn:
+        owner = (await conn.execute(query)).scalar()
+    return str(owner) if owner is not None else None
+
+
+async def claim_context(engine: AsyncEngine, context_id: str, owner: str) -> None:
+    """The first agent to receive a message in a context owns it."""
+    if await owner_of(engine, context_id) is None:
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(context_owners.insert().values(context_id=context_id, owner=owner))
+        except IntegrityError:
+            pass
+
+
+async def audit(
+    engine: AsyncEngine, actor: str, token_id: str, action: str, target: str, details: dict[str, Any]
+) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            audit_log.insert().values(
+                ts=time.time(), actor=actor, token_id=token_id, action=action, target=target, details=details
+            )
+        )
