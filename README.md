@@ -10,9 +10,8 @@ Lets AI agents on different machines message and delegate to each other over A2A
 [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!WARNING]
-> Pre-alpha. The eight extension specifications are approved and the auth package works; the hub
-> server and the extensions are not written yet. Do not depend on it yet; watch the
-> [roadmap](#roadmap).
+> Pre-alpha. The auth package and the hub app factory work and pass the A2A TCK MUST suite; the
+> extensions are not written yet. Do not depend on it yet; watch the [roadmap](#roadmap).
 
 This is what a call to the hub will look like once the code lands. A laptop agent asks which
 agents it may reach, using the [directory](spec/extensions/directory.md) extension through its
@@ -55,7 +54,8 @@ Use something else when:
 
 ## Quick start
 
-Only the auth package is usable so far. Build it and run the test suite with Python 3.12 or newer,
+The auth package and the hub app factory are usable so far. Build them and run the test suite with
+Python 3.12 or newer,
 [uv](https://docs.astral.sh/uv/) and `make`:
 
 ```bash
@@ -74,11 +74,20 @@ make check
 The last lines of the output should read:
 
 ```text
-Success: no issues found in 18 source files
+Success: no issues found in 28 source files
 uv run --no-sync pytest
-.........................................................                [100%]
-57 passed in 0.31s
+.......................................................................s [ 69%]
+.s......s..s..s..s..s..s..s..s..                                         [100%]
+94 passed, 10 skipped in 2.40s
 ```
+
+The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
+include them.
+
+To check A2A conformance, `make tck` clones the [A2A TCK](https://github.com/a2aproject/a2a-tck) into
+`.tck/` and runs its MUST tests against a local hub. 133 pass; the 4 that fail also fail against
+the TCK's own reference server and are listed in
+[conformance/known-failures.txt](conformance/known-failures.txt).
 
 ## Extensions
 
@@ -126,10 +135,10 @@ security model.
 
 - [x] M1: scaffold, CI, gitleaks, specifications for the 8 extensions
 - [x] M2: auth (keys, client assertion, authorization server, middleware, card signing)
-- [ ] M3: server app factory, storage, authorization rules, A2A TCK core suite passing
-- [ ] M4: inbox, directory, presence
+- [x] M3: server app factory, SQL storage with migrations, per-method scopes, body limits, A2A TCK MUST suite
+- [ ] M4: inbox, directory, presence, artifact-store
 - [ ] M5: approval, context-snapshot, handoff
-- [ ] M6: artifact-store, groups
+- [ ] M6: groups
 - [ ] M7: client, worker, Claude Code handler
 - [ ] M8: MCP bridge, CLI, docs, v0.1.0
 
