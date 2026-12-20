@@ -15,6 +15,7 @@ from a2a_protocol.auth.stores import (
     ReplayCache,
     RevocationList,
 )
+from a2a_protocol.auth.streams import ReauthRequired, stream_until_expiry
 from a2a_protocol.auth.verifier import AuthError, Principal, TokenVerifier
 
 __all__ = [
@@ -31,6 +32,7 @@ __all__ = [
     "InMemoryRevocationList",
     "OAuthError",
     "Principal",
+    "ReauthRequired",
     "RegisteredClient",
     "ReplayCache",
     "RevocationList",
@@ -39,6 +41,7 @@ __all__ = [
     "TokenVerifier",
     "client_assertion",
     "sign_card",
+    "stream_until_expiry",
     "token_route",
     "verify_card",
 ]
