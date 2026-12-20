@@ -56,12 +56,25 @@ class ClientConfig:
     key_file: Path
 
     @classmethod
-    def load(cls, path: Path = DEFAULT_CONFIG) -> ClientConfig:
+    def load(cls, path: Path = DEFAULT_CONFIG, cwd: Path | None = None) -> ClientConfig:
+        """One file can serve every project: `agents` maps directories to agent ids, and the deepest one
+        containing `cwd` (default: $CLAUDE_PROJECT_DIR, else the working directory) wins. $A2A_AGENT overrides
+        it; `agent_id` is the fallback."""
         data = yaml.safe_load(path.read_text())
+        here = (cwd or Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())).resolve()
+        by_dir = {Path(str(d)).expanduser().resolve(): str(a) for d, a in (data.get("agents") or {}).items()}
+        matches = [d for d in by_dir if here == d or d in here.parents]
+        agent_id = os.environ.get("A2A_AGENT") or (
+            by_dir[max(matches, key=lambda d: len(d.parts))] if matches else data.get("agent_id")
+        )
+        if not agent_id:
+            raise ValueError(f"no agent for {here} in {path}; add it under `agents` or set agent_id")
+        key_dir = Path(str(data.get("key_dir", "~/.a2a/keys"))).expanduser()
+        key_file = data.get("key_file") if data.get("agent_id") == agent_id else None
         return cls(
             hub=str(data["hub"]).rstrip("/"),
-            agent_id=str(data["agent_id"]),
-            key_file=Path(str(data["key_file"])).expanduser(),
+            agent_id=str(agent_id),
+            key_file=Path(str(key_file)).expanduser() if key_file else key_dir / f"{agent_id}.pem",
         )
 
 
