@@ -72,13 +72,16 @@ def create_hub_app(
         agent_card=signed,
         plugins=sequential(ScopePlugin()),
     )
+    rpc = create_jsonrpc_routes(handler, rpc_url=RPC_PATH, context_builder=_ContextBuilder())
     routes: list[BaseRoute] = [
         # Before the SDK routes: its REST routes end in a catch-all /{tenant} mount.
         *extra_routes,
         *create_agent_card_routes(signed, card_url=CARD_PATH),
         token_route(auth_server, path=TOKEN_PATH),
         Route(HEALTH_PATH, _health),
-        *create_jsonrpc_routes(handler, rpc_url=RPC_PATH, context_builder=_ContextBuilder()),
+        *rpc,
+        # httpx clients with base_url set to the interface URL post to '/a2a/'.
+        Route(RPC_PATH + "/", rpc[0].endpoint, methods=["POST"]),
         *create_rest_routes(handler, context_builder=_ContextBuilder(), path_prefix=REST_PREFIX),
     ]
     app = Starlette(routes=routes)

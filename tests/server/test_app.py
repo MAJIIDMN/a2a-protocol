@@ -63,3 +63,15 @@ async def test_lookalike_of_a_public_path_still_needs_a_token(http: httpx.AsyncC
     response = await http.get("/healthz-admin")
 
     assert response.status_code == 401
+
+
+@pytest.mark.anyio
+async def test_rpc_endpoint_also_answers_with_a_trailing_slash(
+    http: httpx.AsyncClient, agent: AgentFactory
+) -> None:
+    """httpx clients built with base_url=<interface url> post to '<url>/'."""
+    response = await http.post(
+        "/a2a/", json=send_message("hi"), headers=A2A_HEADERS, auth=await agent("vps.a")
+    )
+
+    assert response.json()["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
