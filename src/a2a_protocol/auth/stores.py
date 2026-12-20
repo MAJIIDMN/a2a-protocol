@@ -60,3 +60,27 @@ class InMemoryReplayCache:
             return False
         self._seen[jti] = expires_at
         return True
+
+
+class RevocationList(Protocol):
+    def is_revoked(self, token_id: str, agent_id: str, issued_at: float) -> bool: ...
+
+
+class InMemoryRevocationList:
+    def __init__(self, clock: Clock = time.time) -> None:
+        self._clock = clock
+        self._tokens: dict[str, float] = {}
+        self._agents: dict[str, float] = {}
+
+    def revoke_token(self, token_id: str, expires_at: float) -> None:
+        self._tokens[token_id] = expires_at
+
+    def revoke_agent(self, agent_id: str) -> None:
+        """Reject every token the agent got up to now, for example after its key was revoked."""
+        self._agents[agent_id] = self._clock()
+
+    def is_revoked(self, token_id: str, agent_id: str, issued_at: float) -> bool:
+        if token_id in self._tokens:
+            return True
+        cutoff = self._agents.get(agent_id)
+        return cutoff is not None and issued_at <= cutoff
