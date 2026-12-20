@@ -1,6 +1,6 @@
 """A2A v1.0 extensions, auth, worker and MCP bridge built on the official a2a-sdk."""
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
 
 A2A_PROTOCOL_VERSION = "1.0"
 EXTENSION_BASE_URI = "https://a2a.majiidmn.tech/ext"
