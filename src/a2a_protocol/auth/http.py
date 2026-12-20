@@ -69,18 +69,18 @@ class AgentUser(BaseUser):
 
 
 class BearerAuthMiddleware:
-    """Pure ASGI, so streaming responses pass through unbuffered."""
+    """Pure ASGI, so streaming responses pass through unbuffered. Public paths match exactly."""
 
     def __init__(self, app: ASGIApp, verifier: TokenVerifier, public_paths: Iterable[str] = ()) -> None:
         self.app = app
         self.verifier = verifier
-        self.public_paths = tuple(public_paths)
+        self.public_paths = frozenset(public_paths)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
-        if scope["path"].startswith(self.public_paths):
+        if scope["path"] in self.public_paths:
             await self.app(scope, receive, send)
             return
         try:

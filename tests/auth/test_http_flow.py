@@ -78,7 +78,7 @@ def hub(clock: FakeClock) -> Hub:
     app.add_middleware(
         BearerAuthMiddleware,
         verifier=verifier,
-        public_paths=("/oauth/token", "/.well-known/"),
+        public_paths=("/oauth/token", "/.well-known/agent-card.json"),
     )
     return Hub(app, revocations, clients, [])
 
