@@ -1,4 +1,219 @@
-"""Wrapper around the a2a-sdk client with helpers for each extension.
+"""Client for an a2a-protocol hub: extension calls, messages to hosted agents, a reconnecting inbox stream,
+and Agent Card resolution that checks the hub's signature."""
 
-Not implemented yet.
-"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import random
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import anyio
+import httpx
+import yaml
+from a2a.types import AgentCard
+from google.protobuf.json_format import ParseDict
+
+from a2a_protocol import EXTENSION_BASE_URI
+from a2a_protocol.auth import AgentKey, BearerAuth, TokenSource, verify_card
+
+logger = logging.getLogger(__name__)
+
+EXTENSIONS = ", ".join(
+    f"{EXTENSION_BASE_URI}/{name}/v1"
+    for name in (
+        "directory",
+        "presence",
+        "inbox",
+        "artifact-store",
+        "approval",
+        "context-snapshot",
+        "handoff",
+        "groups",
+    )
+)
+DEFAULT_CONFIG = Path(os.environ.get("A2A_CONFIG", "~/.a2a/config.yaml")).expanduser()
+
+
+class HubError(Exception):
+    def __init__(self, code: int, message: str, data: Any = None) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+        self.data = data
+
+
+@dataclass(frozen=True)
+class ClientConfig:
+    hub: str
+    agent_id: str
+    key_file: Path
+
+    @classmethod
+    def load(cls, path: Path = DEFAULT_CONFIG) -> ClientConfig:
+        data = yaml.safe_load(path.read_text())
+        return cls(
+            hub=str(data["hub"]).rstrip("/"),
+            agent_id=str(data["agent_id"]),
+            key_file=Path(str(data["key_file"])).expanduser(),
+        )
+
+
+class HubClient:
+    def __init__(self, hub: str, key: AgentKey, http: httpx.AsyncClient | None = None) -> None:
+        self.hub = hub.rstrip("/")
+        self.agent_id = key.kid
+        self._http = http or httpx.AsyncClient(timeout=httpx.Timeout(30, read=None))
+        self._owns_http = http is None
+        self.tokens = TokenSource(key=key, token_url=f"{self.hub}/oauth/token", http=self._http)
+        self._auth = BearerAuth(self.tokens)
+
+    @classmethod
+    def from_config(cls, config: ClientConfig, http: httpx.AsyncClient | None = None) -> HubClient:
+        return cls(config.hub, AgentKey.load(config.key_file, config.agent_id), http)
+
+    async def aclose(self) -> None:
+        if self._owns_http:
+            await self._http.aclose()
+
+    async def __aenter__(self) -> HubClient:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
+
+    def _headers(self) -> dict[str, str]:
+        return {"A2A-Version": "1.0", "A2A-Extensions": EXTENSIONS}
+
+    async def _rpc(self, url: str, method: str, params: dict[str, Any]) -> Any:
+        body = {"jsonrpc": "2.0", "id": uuid.uuid4().hex, "method": method, "params": params}
+        response = await self._http.post(url, json=body, headers=self._headers(), auth=self._auth)
+        if response.status_code >= 400 and "application/json" not in response.headers.get("content-type", ""):
+            response.raise_for_status()
+        data = response.json()
+        if "error" in data:
+            error = data["error"]
+            if isinstance(error, dict) and "code" in error:
+                raise HubError(int(error["code"]), str(error.get("message", "")), error.get("data"))
+            raise HubError(response.status_code, str(error))
+        return data["result"]
+
+    async def call(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        """Calls an extension method such as `directory/List` on the hub."""
+        return await self._rpc(f"{self.hub}/a2a", method, params or {})
+
+    async def send(
+        self,
+        to: str,
+        text: str,
+        *,
+        context_id: str | None = None,
+        task_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        files: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Sends a message to a hosted agent and returns the task the hub created."""
+        message: dict[str, Any] = {
+            "messageId": uuid.uuid4().hex,
+            "role": "ROLE_USER",
+            "parts": [{"text": text}],
+        }
+        for f in files or []:
+            message["parts"].append(
+                {"url": f["uri"], "mediaType": f.get("mediaType", ""), "filename": f.get("name", "")}
+            )
+        if context_id:
+            message["contextId"] = context_id
+        if task_id:
+            message["taskId"] = task_id
+        if metadata:
+            message["metadata"] = metadata
+        result = await self._rpc(f"{self.hub}/agents/{to}/a2a", "SendMessage", {"message": message})
+        return dict(result.get("task", result))
+
+    async def get_task(self, to: str, task_id: str) -> dict[str, Any]:
+        return dict(await self._rpc(f"{self.hub}/agents/{to}/a2a", "GetTask", {"id": task_id}))
+
+    async def cancel_task(self, to: str, task_id: str) -> dict[str, Any]:
+        return dict(await self._rpc(f"{self.hub}/agents/{to}/a2a", "CancelTask", {"id": task_id}))
+
+    async def update(self, task_id: str, **fields: Any) -> dict[str, Any]:
+        return dict(await self.call("inbox/Update", {"taskId": task_id, **fields}))
+
+    async def upload(
+        self, path: Path, context_id: str, media_type: str = "application/octet-stream"
+    ) -> dict[str, Any]:
+        digest, size = hashlib.sha256(), 0
+        with path.open("rb") as f:
+            while chunk := f.read(1 << 16):
+                digest.update(chunk)
+                size += len(chunk)
+        created = await self.call(
+            "artifacts/CreateUpload",
+            {
+                "contextId": context_id,
+                "name": path.name,
+                "mediaType": media_type,
+                "sizeBytes": size,
+                "sha256": digest.hexdigest(),
+            },
+        )
+        with path.open("rb") as f:
+            response = await self._http.put(
+                created["uploadUrl"], content=f.read(), headers={"Content-Type": media_type}
+            )
+        response.raise_for_status()
+        return dict(await self.call("artifacts/Complete", {"fileId": created["fileId"]}))
+
+    async def hub_keys(self) -> list[dict[str, Any]]:
+        response = await self._http.get(f"{self.hub}/.well-known/jwks.json")
+        response.raise_for_status()
+        return list(response.json()["keys"])
+
+    async def card(self, agent_id: str) -> AgentCard:
+        """The hosted agent's card, after checking the hub signed it."""
+        response = await self._http.get(f"{self.hub}/agents/{agent_id}/.well-known/agent-card.json")
+        response.raise_for_status()
+        card = AgentCard()
+        ParseDict(response.json(), card, ignore_unknown_fields=True)
+        verify_card(card, await self.hub_keys())
+        return card
+
+    async def inbox(
+        self, kinds: list[str] | None = None, max_backoff: float = 60, stop: anyio.Event | None = None
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Inbox items, forever: reconnects after reauth or a dropped stream with jittered backoff."""
+        last_event_id: str | None = None
+        backoff = 1.0
+        while stop is None or not stop.is_set():
+            headers = {**self._headers(), "Accept": "text/event-stream"}
+            if last_event_id:
+                headers["Last-Event-ID"] = last_event_id
+            body = {"jsonrpc": "2.0", "id": 1, "method": "inbox/Subscribe", "params": {"kinds": kinds or []}}
+            try:
+                async with self._http.stream(
+                    "POST", f"{self.hub}/a2a", json=body, headers=headers, auth=self._auth
+                ) as response:
+                    if response.status_code != 200:
+                        raise HubError(response.status_code, (await response.aread()).decode()[:200])
+                    backoff = 1.0
+                    event = None
+                    async for line in response.aiter_lines():
+                        if line.startswith("event:"):
+                            event = line[6:].strip()
+                        elif line.startswith("id:"):
+                            last_event_id = line[3:].strip()
+                        elif line.startswith("data:") and event == "item":
+                            yield dict(json.loads(line[5:])["result"])
+                        elif line.startswith("data:") and event == "reauth":
+                            break
+            except (httpx.HTTPError, HubError) as e:
+                logger.warning("inbox stream dropped: %s", e)
+                await anyio.sleep(backoff * (0.5 + random.random()))
+                backoff = min(backoff * 2, max_backoff)
