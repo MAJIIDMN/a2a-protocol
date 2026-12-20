@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
+from typing import Any
 
 from a2a.plugins.manager import sequential
 from a2a.server.agent_execution import AgentExecutor
@@ -15,7 +16,7 @@ from a2a.server.tasks import TaskStore
 from a2a.types import AgentCard
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute, Route
 from starlette.types import Scope
 
@@ -35,11 +36,21 @@ from a2a_protocol.server.scopes import ScopePlugin
 CARD_PATH = "/.well-known/agent-card.json"
 TOKEN_PATH = "/oauth/token"
 HEALTH_PATH = "/healthz"
+JWKS_PATH = "/.well-known/jwks.json"
 RPC_PATH = "/a2a"
 REST_PREFIX = "/a2a/rest"
 FILES_PREFIX = "/files/"
 MAX_BODY_BYTES = 1024 * 1024
 MAX_FILE_BYTES = 50 * 1024 * 1024
+
+
+def _jwks_endpoint(keys: list[dict[str, Any]]) -> Callable[[Request], Awaitable[Response]]:
+    """Public keys that verify tokens and cards signed by this hub, so clients can check hosted cards."""
+
+    async def endpoint(request: Request) -> Response:
+        return JSONResponse({"keys": keys}, headers={"Cache-Control": "max-age=300"})
+
+    return endpoint
 
 
 def _public(scope: Scope) -> bool:
@@ -76,6 +87,7 @@ def create_hub_app(
     max_body_bytes: int = MAX_BODY_BYTES,
     max_file_bytes: int = MAX_FILE_BYTES,
     lifespan: Callable[[Starlette], AbstractAsyncContextManager[None]] | None = None,
+    jwks: Sequence[dict[str, Any]] = (),
 ) -> Starlette:
     """Routes under FILES_PREFIX get `max_file_bytes`; every other body is capped at `max_body_bytes`."""
     declared = AgentCard()
@@ -99,6 +111,7 @@ def create_hub_app(
         *create_agent_card_routes(signed, card_url=CARD_PATH),
         token_route(auth_server, path=TOKEN_PATH),
         Route(HEALTH_PATH, _health),
+        Route(JWKS_PATH, _jwks_endpoint([signing_key.public_jwk(), *jwks])),
         # httpx clients with base_url set to the interface URL post to '/a2a/'.
         *(Route(path, rpc_endpoint, methods=["POST"]) for path in (RPC_PATH, RPC_PATH + "/")),
         *create_rest_routes(handler, context_builder=ContextBuilder(), path_prefix=REST_PREFIX),
@@ -107,7 +120,7 @@ def create_hub_app(
     app.add_middleware(
         BearerAuthMiddleware,
         verifier=verifier,
-        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH),
+        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH, JWKS_PATH),
         public_when=_public,
     )
     app.add_middleware(

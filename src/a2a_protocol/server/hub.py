@@ -182,6 +182,7 @@ def create_hub(
         max_body_bytes=config.max_body_bytes,
         max_file_bytes=config.max_file_bytes,
         lifespan=lifespan,
+        jwks=config.extra_keys,
     )
     hub = Hub(
         app,
