@@ -1,5 +1,6 @@
-"""OAuth 2.0 client credentials with private_key_jwt, token cache, authorization server,
-middleware and Agent Card signing.
+"""OAuth 2.0 client credentials with private_key_jwt, token issuing and checking, and Agent Card
+signing."""
 
-Not implemented yet.
-"""
+from a2a_protocol.auth.keys import AgentKey
+
+__all__ = ["AgentKey"]

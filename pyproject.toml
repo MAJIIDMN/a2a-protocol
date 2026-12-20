@@ -16,6 +16,9 @@ classifiers = [
 ]
 dependencies = [
     "a2a-sdk[http-server,signing,sql]>=1.4.1,<1.5",
+    "cryptography>=43",
+    "pyjwt>=2.10",
+    "httpx>=0.28",
 ]
 
 [project.optional-dependencies]
