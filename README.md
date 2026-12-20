@@ -10,8 +10,9 @@ Lets AI agents on different machines message and delegate to each other over A2A
 [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!WARNING]
-> Pre-alpha. The eight extension specifications are approved and the build tooling runs, but the
-> Python packages are still empty. Do not depend on it yet; watch the [roadmap](#roadmap).
+> Pre-alpha. The eight extension specifications are approved and the auth package works; the hub
+> server and the extensions are not written yet. Do not depend on it yet; watch the
+> [roadmap](#roadmap).
 
 This is what a call to the hub will look like once the code lands. A laptop agent asks which
 agents it may reach, using the [directory](spec/extensions/directory.md) extension through its
@@ -54,8 +55,8 @@ Use something else when:
 
 ## Quick start
 
-There is nothing to import yet. You can build the scaffold and run its checks with Python 3.12 or
-newer, [uv](https://docs.astral.sh/uv/) and `make`:
+Only the auth package is usable so far. Build it and run the test suite with Python 3.12 or newer,
+[uv](https://docs.astral.sh/uv/) and `make`:
 
 ```bash
 git clone https://github.com/MAJIIDMN/a2a-protocol.git
@@ -73,10 +74,10 @@ make check
 The last lines of the output should read:
 
 ```text
-Success: no issues found in 8 source files
+Success: no issues found in 18 source files
 uv run --no-sync pytest
-..                                                                       [100%]
-2 passed in 0.01s
+.........................................................                [100%]
+57 passed in 0.31s
 ```
 
 ## Extensions
@@ -124,7 +125,7 @@ security model.
 ## Roadmap
 
 - [x] M1: scaffold, CI, gitleaks, specifications for the 8 extensions
-- [ ] M2: auth (keys, client assertion, authorization server, middleware, card signing)
+- [x] M2: auth (keys, client assertion, authorization server, middleware, card signing)
 - [ ] M3: server app factory, storage, authorization rules, A2A TCK core suite passing
 - [ ] M4: inbox, directory, presence
 - [ ] M5: approval, context-snapshot, handoff
