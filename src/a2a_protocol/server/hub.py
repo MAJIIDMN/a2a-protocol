@@ -54,6 +54,7 @@ class HubConfig:
     max_delivery_attempts: int = 20
     retention_days: int = 90
     sweep_seconds: float = 30
+    token_ttl: int = 900
     extra_keys: list[dict[str, object]] = field(default_factory=list)
     """Previous public signing keys still accepted while tokens they signed live out."""
 
@@ -171,6 +172,7 @@ def create_hub(
             signing_key=config.signing_key,
             clients=clients,
             replay_cache=SqlReplayCache(engine),
+            token_ttl=config.token_ttl,
         ),
         verifier=TokenVerifier(
             issuer=base,
