@@ -25,6 +25,7 @@ from a2a_protocol.auth import (
     sign_card,
     token_route,
 )
+from a2a_protocol.ext.router import Extension, ExtensionRouter
 from a2a_protocol.server.access_log import AccessLogMiddleware
 from a2a_protocol.server.limits import BodyLimitMiddleware
 from a2a_protocol.server.scopes import ScopePlugin
@@ -61,11 +62,16 @@ def create_hub_app(
     executor: AgentExecutor,
     task_store: TaskStore,
     extra_routes: Sequence[BaseRoute] = (),
+    extensions: Sequence[Extension] = (),
     max_body_bytes: int = MAX_BODY_BYTES,
     max_file_bytes: int = MAX_FILE_BYTES,
 ) -> Starlette:
     """Routes under FILES_PREFIX get `max_file_bytes`; every other body is capped at `max_body_bytes`."""
-    signed = sign_card(card, signing_key)
+    declared = AgentCard()
+    declared.CopyFrom(card)
+    declared.capabilities.extensions.extend(ext.declaration() for ext in extensions)
+    signed = sign_card(declared, signing_key)
+    router = ExtensionRouter(extensions)
     handler = DefaultRequestHandler(
         agent_executor=executor,
         task_store=task_store,
@@ -73,15 +79,17 @@ def create_hub_app(
         plugins=sequential(ScopePlugin()),
     )
     rpc = create_jsonrpc_routes(handler, rpc_url=RPC_PATH, context_builder=_ContextBuilder())
+    rpc_endpoint = router.wrap_rpc(rpc[0].endpoint)
     routes: list[BaseRoute] = [
         # Before the SDK routes: its REST routes end in a catch-all /{tenant} mount.
         *extra_routes,
+        *router.routes(),
+        *(route for ext in extensions for route in ext.routes),
         *create_agent_card_routes(signed, card_url=CARD_PATH),
         token_route(auth_server, path=TOKEN_PATH),
         Route(HEALTH_PATH, _health),
-        *rpc,
         # httpx clients with base_url set to the interface URL post to '/a2a/'.
-        Route(RPC_PATH + "/", rpc[0].endpoint, methods=["POST"]),
+        *(Route(path, rpc_endpoint, methods=["POST"]) for path in (RPC_PATH, RPC_PATH + "/")),
         *create_rest_routes(handler, context_builder=_ContextBuilder(), path_prefix=REST_PREFIX),
     ]
     app = Starlette(routes=routes)

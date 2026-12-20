@@ -61,6 +61,7 @@ mypy_path = "src"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-q"
 # Raised inside a2a-sdk on import; nothing to change on our side.
 filterwarnings = ["ignore:Legacy A2A tracing is deprecated:DeprecationWarning"]

@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from a2a_protocol.auth import (
     TokenSource,
     TokenVerifier,
 )
+from a2a_protocol.ext.router import Extension
 from a2a_protocol.server import EchoExecutor, create_hub_app
 
 BASE = "https://hub.test"
@@ -53,8 +54,7 @@ def upload_route(upload_dir: Path) -> Route:
     return Route("/files/{file_id}", put, methods=["PUT"])
 
 
-@pytest.fixture
-def hub(tmp_path: Path) -> Hub:
+def build_hub(tmp_path: Path, extensions: Sequence[Extension] = ()) -> Hub:
     hub_key = AgentKey.generate(kid="hub-2026-12")
     clients = InMemoryClientRegistry()
     revocations = InMemoryRevocationList()
@@ -88,8 +88,14 @@ def hub(tmp_path: Path) -> Hub:
         task_store=InMemoryTaskStore(),
         extra_routes=[upload_route(tmp_path)],
         max_file_bytes=MAX_FILE_BYTES,
+        extensions=extensions,
     )
     return Hub(app, hub_key, clients, tmp_path)
+
+
+@pytest.fixture
+def hub(tmp_path: Path) -> Hub:
+    return build_hub(tmp_path)
 
 
 @pytest.fixture
@@ -101,8 +107,7 @@ async def http(hub: Hub) -> AsyncIterator[httpx.AsyncClient]:
 AgentFactory = Callable[..., Awaitable[BearerAuth]]
 
 
-@pytest.fixture
-async def agent(hub: Hub, http: httpx.AsyncClient) -> AgentFactory:
+def agent_factory(hub: Hub, http: httpx.AsyncClient) -> AgentFactory:
     """Registers an agent and returns httpx auth that acts as it."""
 
     async def make(agent_id: str, scopes: set[str] | None = None) -> BearerAuth:
@@ -111,6 +116,11 @@ async def agent(hub: Hub, http: httpx.AsyncClient) -> AgentFactory:
         return BearerAuth(TokenSource(key=key, token_url=TOKEN_URL, http=http))
 
     return make
+
+
+@pytest.fixture
+def agent(hub: Hub, http: httpx.AsyncClient) -> AgentFactory:
+    return agent_factory(hub, http)
 
 
 def rpc(method: str, params: dict[str, Any]) -> dict[str, Any]:
