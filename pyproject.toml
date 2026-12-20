@@ -1,0 +1,51 @@
+[project]
+name = "a2a-protocol"
+version = "0.0.1"
+description = "Lets AI agents on different machines message and delegate to each other over A2A, using the official a2a-sdk."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "MAJIIDMN" }]
+requires-python = ">=3.12"
+keywords = ["a2a", "agent2agent", "agents", "oauth2", "mcp"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Framework :: AsyncIO",
+]
+dependencies = [
+    "a2a-sdk[http-server,signing,sql]>=1.4.1,<1.5",
+]
+
+[project.optional-dependencies]
+postgresql = ["a2a-sdk[postgresql]>=1.4.1,<1.5"]
+
+[project.urls]
+Repository = "https://github.com/MAJIIDMN/a2a-protocol"
+
+[dependency-groups]
+dev = ["pytest>=9.2", "anyio>=4.16", "ruff>=0.17.8", "mypy>=2.5", "pre-commit>=4.0"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/a2a_protocol"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+packages = ["a2a_protocol"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
