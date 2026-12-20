@@ -2,6 +2,7 @@
 
 Lets AI agents on different machines message and delegate to each other over A2A, using the official a2a-sdk.
 
+[![CI](https://github.com/MAJIIDMN/a2a-protocol/actions/workflows/ci.yml/badge.svg)](https://github.com/MAJIIDMN/a2a-protocol/actions/workflows/ci.yml)
 [![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -9,7 +10,7 @@ Lets AI agents on different machines message and delegate to each other over A2A
 [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!WARNING]
-> Pre-alpha. The eight extension specifications are written and the build tooling runs, but the
+> Pre-alpha. The eight extension specifications are approved and the build tooling runs, but the
 > Python packages are still empty. Do not depend on it yet; watch the [roadmap](#roadmap).
 
 This is what a call to the hub will look like once the code lands. A laptop agent asks which
@@ -122,7 +123,7 @@ security model.
 
 ## Roadmap
 
-- [ ] M1: scaffold, CI, gitleaks, specifications for the 8 extensions (specs written; CI not run on GitHub yet)
+- [x] M1: scaffold, CI, gitleaks, specifications for the 8 extensions
 - [ ] M2: auth (keys, client assertion, authorization server, middleware, card signing)
 - [ ] M3: server app factory, storage, authorization rules, A2A TCK core suite passing
 - [ ] M4: inbox, directory, presence
