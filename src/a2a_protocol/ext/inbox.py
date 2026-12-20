@@ -96,6 +96,7 @@ class Inbox:
         # shortcut: wakeups and live task channels live in this process; run one hub worker.
         self._wake: dict[str, anyio.Event] = defaultdict(anyio.Event)
         self._live: dict[str, asyncio.Queue[TaskStatusUpdateEvent | TaskArtifactUpdateEvent]] = {}
+        self._handlers: list[DefaultRequestHandler] = []
         self._streams: dict[str, int] = defaultdict(int)
         self.status_observers: list[StatusObserver] = []
 
@@ -173,6 +174,11 @@ class Inbox:
                 .values(state="acked")
             )
         return int(result.rowcount)
+
+    async def aclose(self) -> None:
+        """Ends hosted executors on shutdown; their tasks stay stored and later updates go to the store."""
+        for handler in self._handlers:
+            await handler.aclose()
 
     async def purge(self, now: float | None = None) -> int:
         """Delete acked and parked items older than the retention period."""
@@ -367,6 +373,7 @@ class Inbox:
             agent_card=AgentCard(name="hosted agent", capabilities=AgentCapabilities(streaming=True)),
             plugins=sequential(ScopePlugin(), _HostedPlugin(self._directory)),
         )
+        self._handlers.append(handler)
         rpc = create_jsonrpc_routes(
             handler, rpc_url=f"{HOSTED_PATH}/a2a", context_builder=HostedContextBuilder()
         )

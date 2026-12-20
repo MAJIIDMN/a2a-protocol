@@ -158,6 +158,8 @@ def create_hub(
             tg.start_soon(sweeper)
             yield
             tg.cancel_scope.cancel()
+            assert hub is not None
+            await hub.inbox.aclose()
 
     app = create_hub_app(
         card=hub_card(config),
