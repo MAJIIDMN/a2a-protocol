@@ -1,0 +1,30 @@
+# local scratch output: never committed
+artifacts/
+
+# environment and secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+.codegraph/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# runtime output and caches
+.cache/
+runs/
+reports/
+data/raw/
