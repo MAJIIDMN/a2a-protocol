@@ -21,6 +21,7 @@ dependencies = [
     "starlette>=0.46",
     "anyio>=4.6",
     "httpx>=0.28",
+    "alembic>=1.14",
 ]
 
 [project.optional-dependencies]

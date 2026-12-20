@@ -7,6 +7,8 @@ from collections.abc import Iterable
 from typing import Any
 
 import sqlalchemy as sa
+from alembic import command
+from alembic.config import Config
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -136,3 +138,17 @@ class SqlRevocationList:
         async with self._engine.connect() as conn:
             row = (await conn.execute(sa.select(sa.or_(sa.exists(token), sa.exists(agent))))).scalar()
         return bool(row)
+
+
+def _alembic_config(connection: sa.Connection) -> Config:
+    config = Config()
+    config.set_main_option("script_location", "a2a_protocol.server:migrations")
+    config.attributes["connection"] = connection
+    return config
+
+
+async def migrate(engine: AsyncEngine, revision: str = "head", *, downgrade: bool = False) -> None:
+    """Bring the hub tables to `revision`; with downgrade=True, roll back to it."""
+    step = command.downgrade if downgrade else command.upgrade
+    async with engine.begin() as conn:
+        await conn.run_sync(lambda connection: step(_alembic_config(connection), revision))
