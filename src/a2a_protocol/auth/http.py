@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -71,16 +71,23 @@ class AgentUser(BaseUser):
 class BearerAuthMiddleware:
     """Pure ASGI, so streaming responses pass through unbuffered. Public paths match exactly."""
 
-    def __init__(self, app: ASGIApp, verifier: TokenVerifier, public_paths: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        verifier: TokenVerifier,
+        public_paths: Iterable[str] = (),
+        public_when: Callable[[Scope], bool] = lambda scope: False,
+    ) -> None:
         self.app = app
         self.verifier = verifier
         self.public_paths = frozenset(public_paths)
+        self.public_when = public_when
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
-        if scope["path"] in self.public_paths:
+        if scope["path"] in self.public_paths or self.public_when(scope):
             await self.app(scope, receive, send)
             return
         try:
