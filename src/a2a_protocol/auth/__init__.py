@@ -2,5 +2,23 @@
 signing."""
 
 from a2a_protocol.auth.keys import AgentKey
+from a2a_protocol.auth.server import AuthorizationServer, OAuthError, TokenResponse
+from a2a_protocol.auth.stores import (
+    ClientRegistry,
+    InMemoryClientRegistry,
+    InMemoryReplayCache,
+    RegisteredClient,
+    ReplayCache,
+)
 
-__all__ = ["AgentKey"]
+__all__ = [
+    "AgentKey",
+    "AuthorizationServer",
+    "ClientRegistry",
+    "InMemoryClientRegistry",
+    "InMemoryReplayCache",
+    "OAuthError",
+    "RegisteredClient",
+    "ReplayCache",
+    "TokenResponse",
+]
