@@ -63,6 +63,8 @@ async def stores(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterato
     yield Stores(
         SqlClientRegistry(engine), SqlReplayCache(engine, clock), SqlRevocationList(engine, clock), clock
     )
+    async with engine.begin() as conn:  # leave no unversioned tables for the migration tests that follow
+        await conn.run_sync(metadata.drop_all)
     await engine.dispose()
 
 

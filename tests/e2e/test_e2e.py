@@ -1,0 +1,218 @@
+"""End to end over real HTTP: uvicorn serving create_hub(), workers with a fake claude, MCP, CLI hook."""
+
+import os
+import socket
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import anyio
+import httpx
+import pytest
+import uvicorn
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from a2a_protocol.auth import AgentKey
+from a2a_protocol.auth.scopes import STANDARD_SCOPES, agent_scope
+from a2a_protocol.client import HubClient
+from a2a_protocol.mcp import create_server
+from a2a_protocol.server.hub import Hub, HubConfig, create_hub
+from a2a_protocol.server.sql import migrate
+from a2a_protocol.worker import Policy, Worker, WorkerConfig
+from a2a_protocol.worker.claude import ClaudeCode
+
+pytestmark = pytest.mark.anyio
+FAKE = str(Path(__file__).parent.parent / "fake_claude.py")
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+class Live:
+    def __init__(self, hub: Hub, url: str, tmp: Path) -> None:
+        self.hub, self.url, self.tmp = hub, url, tmp
+        self.clients: list[HubClient] = []
+
+    async def client(
+        self, agent_id: str, scopes: set[str] | None = None, groups: set[str] | None = None
+    ) -> HubClient:
+        key = AgentKey.generate(kid=agent_id)
+        granted = scopes if scopes is not None else STANDARD_SCOPES - {"admin", "approve"}
+        await self.hub.clients.register(agent_id, [key.public_jwk()], {*granted, agent_scope(agent_id)})
+        await self.hub.directory.set_groups(agent_id, groups or {"all"})
+        client = HubClient(self.url, key, httpx.AsyncClient(timeout=httpx.Timeout(10, read=None)))
+        self.clients.append(client)
+        return client
+
+    def worker(self, client: HubClient, **policy: object) -> Worker:
+        config = WorkerConfig(
+            client=None,  # type: ignore[arg-type]
+            policy=Policy(mode="auto_run", approvals={"git.push": ["Bash(git push:*)"]}, **policy),  # type: ignore[arg-type]
+            claude=ClaudeCode(binary=FAKE, workdir=self.tmp, timeout_seconds=10),
+            state_file=self.tmp / f"{client.agent_id}.json",
+            heartbeat_seconds=0.5,
+        )
+        return Worker(config, client)
+
+
+@pytest.fixture
+async def live(tmp_path: Path, request: pytest.FixtureRequest) -> AsyncIterator[Live]:
+    url = os.environ.get("A2A_TEST_POSTGRES_URL") or f"sqlite+aiosqlite:///{tmp_path / 'hub.db'}"
+    engine = create_async_engine(url)
+    if "postgresql" in url:
+        from sqlalchemy import text
+
+        await migrate(engine, "base", downgrade=True)
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP TABLE IF EXISTS tasks"))
+    await migrate(engine)
+    port = free_port()
+    base = f"http://127.0.0.1:{port}"
+    config = HubConfig(
+        url=base,
+        signing_key=AgentKey.generate(kid="hub-1"),
+        file_dir=tmp_path / "files",
+        file_secret=b"e2e",
+        inbox_heartbeat_seconds=1,
+        sweep_seconds=0.5,
+    )
+    hub = create_hub(engine, config)
+    server = uvicorn.Server(
+        uvicorn.Config(hub.app, host="127.0.0.1", port=port, log_level="warning", timeout_graceful_shutdown=2)
+    )
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(server.serve)
+        with anyio.fail_after(10):
+            while not server.started:
+                await anyio.sleep(0.05)
+        live = Live(hub, base, tmp_path)
+        yield live
+        for client in live.clients:
+            await client._http.aclose()
+        server.should_exit = True
+    await engine.dispose()
+
+
+async def wait_state(client: HubClient, to: str, task_id: str, state: str, timeout: float = 15) -> dict:  # type: ignore[type-arg]
+    with anyio.fail_after(timeout):
+        while (task := await client.get_task(to, task_id))["status"]["state"] != state:
+            await anyio.sleep(0.1)
+    return task
+
+
+async def test_laptop_delegates_to_an_auto_run_vps_worker_over_the_stream(live: Live) -> None:
+    laptop, vps = await live.client("laptop.job-hunt"), await live.client("vps.job-hunt")
+    stop = anyio.Event()
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(live.worker(vps).run, stop)
+        card = await laptop.card("vps.job-hunt")
+        task = await laptop.send("vps.job-hunt", "summarize the repo")
+        done = await wait_state(laptop, "vps.job-hunt", task["id"], "TASK_STATE_COMPLETED")
+        presence = await laptop.call("presence/Get", {"agentIds": ["vps.job-hunt"]})
+        stop.set()
+    assert card.name == "vps.job-hunt"
+    assert done["artifacts"][0]["parts"][0]["text"] == "done: summarize the repo (resumed=False)"
+    assert presence["presence"][0]["autoRun"] is True
+
+
+async def test_risky_push_waits_for_the_owner_then_runs(live: Live) -> None:
+    owner = await live.client("laptop.owner", scopes=set(STANDARD_SCOPES - {"admin"}))
+    sender, vps = await live.client("laptop.s"), await live.client("vps.kits")
+    stop = anyio.Event()
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(live.worker(vps).run, stop)
+        task = await sender.send("vps.kits", "commit and push the fix")
+        await wait_state(sender, "vps.kits", task["id"], "TASK_STATE_INPUT_REQUIRED")
+        pending = await owner.call("approval/List", {"state": "pending"})
+        await owner.call(
+            "approval/Decide", {"requestId": pending["requests"][0]["requestId"], "decision": "approve"}
+        )
+        done = await wait_state(sender, "vps.kits", task["id"], "TASK_STATE_COMPLETED")
+        stop.set()
+    assert pending["requests"][0]["action"] == "git.push"
+    assert "Bash(git push:*)" in done["artifacts"][-1]["parts"][0]["text"]
+
+
+async def test_mcp_session_sends_and_answers(live: Live) -> None:
+    a, b = await live.client("laptop.a"), await live.client("vps.b")
+    mcp_a, mcp_b = create_server(lambda: a), create_server(lambda: b)
+
+    sent = await mcp_a.call_tool("a2a_send", {"to": "vps.b", "text": "ping"})
+    task_id = sent.structured_content["taskId"]  # type: ignore[index]
+    inbox = await mcp_b.call_tool("a2a_inbox", {})
+    items = inbox.structured_content["result"]  # type: ignore[index]
+    await mcp_b.call_tool("a2a_ack", {"item_ids": [items[0]["itemId"]]})
+    await mcp_b.call_tool("a2a_reply", {"task_id": task_id, "text": "pong"})
+    done = await wait_state(a, "vps.b", task_id, "TASK_STATE_COMPLETED")
+    tools = {t.name for t in await mcp_a.list_tools()}
+
+    assert items[0]["message"]["parts"][0]["text"] == "ping"
+    assert done["artifacts"][0]["parts"][0]["text"] == "pong"
+    assert len(tools) == 14
+
+
+async def test_ten_megabyte_file_goes_through_the_artifact_store(live: Live) -> None:
+    a, b = await live.client("laptop.a"), await live.client("vps.b")
+    task = await a.send("vps.b", "see attached")
+    path = live.tmp / "big.log"
+    path.write_bytes(os.urandom(10 * 1024 * 1024))
+
+    info = await a.upload(path, task["contextId"], "text/plain")
+    got = await b._http.get(info["uri"], auth=b._auth)
+
+    assert got.status_code == 200 and got.content == path.read_bytes()
+
+
+@pytest.mark.parametrize("live", [{"token_ttl": 2}], indirect=True)
+async def test_stream_reconnects_after_the_token_expires(live: Live) -> None:
+    a, b = await live.client("laptop.a"), await live.client("vps.b")
+    received: list[str] = []
+    stop = anyio.Event()
+
+    async def read() -> None:
+        async for item in b.inbox(stop=stop):
+            received.append(item["message"]["parts"][0]["text"])
+            await b.call("inbox/Ack", {"itemIds": [item["itemId"]]})
+            if len(received) == 2:
+                stop.set()
+                return
+
+    with anyio.fail_after(15):
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(read)
+            await a.send("vps.b", "one")
+            while not received:
+                await anyio.sleep(0.05)
+            await anyio.sleep(3)  # the first stream's token has expired and the hub ended it with reauth
+            await a.send("vps.b", "two")
+    assert received == ["one", "two"]
+
+
+async def test_hook_speaks_only_when_something_new_waits(
+    live: Live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from a2a_protocol.cli import main
+
+    a = await live.client("laptop.a")
+    key = AgentKey.generate(kid="vps.b")
+    await live.hub.clients.register(
+        "vps.b", [key.public_jwk()], {*STANDARD_SCOPES - {"admin"}, agent_scope("vps.b")}
+    )
+    await live.hub.directory.set_groups("vps.b", {"all"})
+    key.save(tmp_path / "b.pem")
+    config = tmp_path / "config.yaml"
+    config.write_text(f"hub: {live.url}\nagent_id: vps.b\nkey_file: {tmp_path / 'b.pem'}\n")
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    async def hook() -> str:
+        await anyio.to_thread.run_sync(main, ["--config", str(config), "hook"])
+        return capsys.readouterr().out
+
+    quiet = await hook()
+    await a.send("vps.b", "review my PR")
+    first, repeat = await hook(), await hook()
+
+    assert quiet == "" and repeat == ""
+    assert "1 inbox item(s) wait for vps.b" in first
