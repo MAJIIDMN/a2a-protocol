@@ -14,9 +14,11 @@ version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "a2a-sdk", extra = ["http-server", "signing", "sql"] },
+    { name = "anyio" },
     { name = "cryptography" },
     { name = "httpx" },
     { name = "pyjwt" },
+    { name = "starlette" },
 ]
 
 [package.optional-dependencies]
@@ -37,9 +39,11 @@ dev = [
 requires-dist = [
     { name = "a2a-sdk", extras = ["http-server", "signing", "sql"], specifier = ">=1.4.1,<1.5" },
     { name = "a2a-sdk", extras = ["postgresql"], marker = "extra == 'postgresql'", specifier = ">=1.4.1,<1.5" },
+    { name = "anyio", specifier = ">=4.6" },
     { name = "cryptography", specifier = ">=43" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "pyjwt", specifier = ">=2.10" },
+    { name = "starlette", specifier = ">=0.46" },
 ]
 provides-extras = ["postgresql"]
 
