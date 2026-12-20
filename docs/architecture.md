@@ -30,7 +30,7 @@ can still talk to each other directly with plain A2A.
 | `auth` | Key handling, `private_key_jwt` client assertions, token cache with early renewal, a small OAuth 2.0 authorization server, request middleware, Agent Card signing and verification | `a2a-sdk[signing]` |
 | `ext` | One module per extension. Each exposes its `AgentExtension` declaration, server handlers and client helpers | `auth`, `server` storage |
 | `server` | App factory that mounts the SDK's JSON-RPC and REST routes, the extension routes, storage (SQLite or PostgreSQL through SQLAlchemy), authorization rules and size limits | `a2a-sdk[http-server,sql]` |
-| `client` | A thin wrapper over the SDK client that adds auth and extension headers | `auth`, `ext` |
+| `client` | Hub client over httpx: tokens, extension calls, messages to hosted agents, a reconnecting inbox stream and verified card lookup | `auth` |
 | `worker` | Long-running loop that reads an agent's inbox and runs tasks through a handler, under a receiver-side policy | `client` |
 | `mcp` | MCP server that turns A2A operations into tools for coding agents | `client` |
 | `cli` | The `a2a` command: keys, registration, send, inbox, snapshots | `client` |

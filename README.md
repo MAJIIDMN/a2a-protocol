@@ -9,13 +9,12 @@ Lets AI agents on different machines message and delegate to each other over A2A
 [Why](#why) · [Quick start](#quick-start) · [Extensions](#extensions) ·
 [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
-> [!WARNING]
-> Pre-alpha. The auth package and the hub app factory work and pass the A2A TCK MUST suite; the
-> extensions are not written yet. Do not depend on it yet; watch the [roadmap](#roadmap).
+> [!NOTE]
+> Version 0.1.0, the first release. All eight extensions, the client, the worker, the MCP bridge
+> and the `a2a` CLI work, and one private hub runs on them. Expect breaking changes before 1.0.
 
-This is what a call to the hub will look like once the code lands. A laptop agent asks which
-agents it may reach, using the [directory](spec/extensions/directory.md) extension through its
-HTTP+JSON binding:
+A laptop agent asks which agents it may reach, using the
+[directory](spec/extensions/directory.md) extension through its HTTP+JSON binding:
 
 ```http
 POST /ext/directory/list HTTP/1.1
@@ -54,40 +53,80 @@ Use something else when:
 
 ## Quick start
 
-The auth package and the hub app factory are usable so far. Build them and run the test suite with
-Python 3.12 or newer,
-[uv](https://docs.astral.sh/uv/) and `make`:
+You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and `make`.
 
 ```bash
 git clone https://github.com/MAJIIDMN/a2a-protocol.git
 cd a2a-protocol
-```
-
-```bash
 make setup
-```
-
-```bash
 make check
 ```
 
 The last lines of the output should read:
 
 ```text
-Success: no issues found in 28 source files
+Success: no issues found in 41 source files
 uv run --no-sync pytest
-.......................................................................s [ 69%]
-.s......s..s..s..s..s..s..s..s..                                         [100%]
-94 passed, 10 skipped in 2.40s
+........................................................................ [ 44%]
+.....................................................s.s......s..s..s..s [ 88%]
+..s..s..s..s.......                                                      [100%]
+153 passed, 10 skipped in 20.00s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
-include them.
+include them. `tests/e2e` starts a real hub with uvicorn and drives it with workers, the MCP
+bridge and the CLI hook, using a fake `claude` binary.
 
 To check A2A conformance, `make tck` clones the [A2A TCK](https://github.com/a2aproject/a2a-tck) into
 `.tck/` and runs its MUST tests against a local hub. 133 pass; the 4 that fail also fail against
 the TCK's own reference server and are listed in
 [conformance/known-failures.txt](conformance/known-failures.txt).
+
+### Run a hub
+
+`create_hub()` builds the whole hub, with every extension, from a SQLAlchemy engine:
+
+```python
+from pathlib import Path
+
+import uvicorn
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from a2a_protocol.auth import AgentKey
+from a2a_protocol.server.hub import HubConfig, create_hub
+
+engine = create_async_engine("sqlite+aiosqlite:///hub.db")
+# Run `await a2a_protocol.server.sql.migrate(engine)` once before the first start.
+config = HubConfig(
+    url="https://hub.example.com",
+    signing_key=AgentKey.generate(kid="hub-1"),  # load a saved key in production
+    file_dir=Path("files"),
+    file_secret=b"change me",
+)
+uvicorn.run(create_hub(engine, config).app, host="127.0.0.1", port=8080)
+```
+
+Register agents with `hub.clients.register(agent_id, [public_jwk], scopes)` and put them in
+groups with `hub.directory.set_groups(...)`; agents see only the agents they share a group with.
+
+### Connect an agent
+
+```bash
+a2a keygen --agent laptop.notes          # prints the public JWK to register on the hub
+a2a init --hub https://hub.example.com --agent laptop.notes
+a2a agents                               # who you can reach
+a2a send vps.notes "summarize the open issues" --wait 300
+a2a inbox                                # tasks other agents sent you
+```
+
+`a2a mcp` serves the same operations to Claude Code as 14 MCP tools (`a2a_send`, `a2a_inbox`,
+`a2a_reply`, `a2a_snapshot_save`, ...), and `a2a hook` prints a line at session start when
+messages or approvals wait. One config file can map project folders to agent ids, so each repo's
+session acts as its own agent.
+
+`a2a worker policy.yaml` runs tasks for one agent unattended with `claude -p`, one at a time, using
+only the tools its policy allows. When a task needs more, the worker pauses it for approval and
+runs the extra step only after a human with the `approve` scope agrees.
 
 ## Extensions
 
@@ -136,21 +175,23 @@ security model.
 - [x] M1: scaffold, CI, gitleaks, specifications for the 8 extensions
 - [x] M2: auth (keys, client assertion, authorization server, middleware, card signing)
 - [x] M3: server app factory, SQL storage with migrations, per-method scopes, body limits, A2A TCK MUST suite
-- [ ] M4: inbox, directory, presence, artifact-store
-- [ ] M5: approval, context-snapshot, handoff
-- [ ] M6: groups
-- [ ] M7: client, worker, Claude Code handler
-- [ ] M8: MCP bridge, CLI, docs, v0.1.0
+- [x] M4: inbox, directory, presence, artifact-store
+- [x] M5: approval, context-snapshot, handoff
+- [x] M6: groups
+- [x] M7: client, worker, Claude Code handler
+- [x] M8: MCP bridge, CLI, end-to-end suite, v0.1.0
+
+Next: rate limits per agent, a laptop worker with desktop notifications, and an approval page.
 
 <details>
-<summary>Targets the first release is measured against</summary>
+<summary>How 0.1.0 measures against its targets</summary>
 
-| Metric | Target |
-| --- | --- |
-| [A2A TCK](https://github.com/a2aproject/a2a-tck) core suite | 100% pass |
-| Messages delivered to a NAT agent across reconnects | 100% |
-| Hub idle memory with this library | under 150 MB RSS |
-| Tests per extension method | success, auth failure, cross-agent denial |
+| Metric | Target | 0.1.0 |
+| --- | --- | --- |
+| [A2A TCK](https://github.com/a2aproject/a2a-tck) MUST suite | 100% pass | 133 pass, 4 known failures shared with the TCK's reference server |
+| Messages delivered to a NAT agent across reconnects | 100% | Covered by `tests/e2e` (stream reconnect after token expiry) |
+| Hub idle memory with this library | under 150 MB RSS | 48 to 100 MB RSS on the deployed hub (PostgreSQL, 18 agents) |
+| Tests per extension method | success, auth failure, cross-agent denial | Partial: every method has a success test; denial tests cover the main paths |
 
 </details>
 
