@@ -180,3 +180,21 @@ async def test_hosted_card_is_public_and_signed_by_the_hub(env: Env) -> None:
     assert card["supportedInterfaces"][0]["url"] == "https://hub.test/agents/laptop.b/a2a"
     assert card["signatures"]
     assert (await env.http.get("/agents/nobody/.well-known/agent-card.json")).status_code == 404
+
+
+async def test_sender_can_answer_an_input_required_task(env: Env) -> None:
+    alice, bob = await env.agent("vps.a"), await env.agent("laptop.b")
+    task = (await env.send(alice, "laptop.b", "deploy?"))["result"]["task"]
+    question = {
+        "state": "TASK_STATE_INPUT_REQUIRED",
+        "message": {"messageId": "q", "role": "ROLE_AGENT", "parts": [{"text": "which env?"}]},
+    }
+    await env.call(bob, "inbox/Update", {"taskId": task["id"], "status": question})
+    await anyio.sleep(0.1)
+
+    answer = await env.send(alice, "laptop.b", "staging", taskId=task["id"], contextId=task["contextId"])
+    texts = [i["message"]["parts"][0]["text"] for i in (await env.call(bob, "inbox/Poll", {}))["items"]]
+    await env.call(bob, "inbox/Update", {"taskId": task["id"], "status": {"state": "TASK_STATE_COMPLETED"}})
+
+    assert "error" not in answer, answer
+    assert texts == ["deploy?", "staging"]

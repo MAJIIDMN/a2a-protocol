@@ -1,10 +1,14 @@
-"""A complete hub: auth on SQL, the hub's own card, hosted agents and the M4 extensions."""
+"""A complete hub: auth on SQL, the hub's own card, hosted agents and all eight extensions."""
 
 from __future__ import annotations
 
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import anyio
 from a2a.server.agent_execution import AgentExecutor
 from a2a.server.tasks import DatabaseTaskStore
 from a2a.types import (
@@ -20,14 +24,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.applications import Starlette
 
 from a2a_protocol.auth import AgentKey, AuthorizationServer, TokenVerifier
+from a2a_protocol.ext.approval import Approvals
 from a2a_protocol.ext.artifacts import ArtifactStore
 from a2a_protocol.ext.directory import Directory
+from a2a_protocol.ext.groups import Groups
+from a2a_protocol.ext.handoff import Handoffs
 from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.presence import Presence
 from a2a_protocol.ext.router import Extension
+from a2a_protocol.ext.snapshots import Snapshots
 from a2a_protocol.server.app import MAX_BODY_BYTES, MAX_FILE_BYTES, RPC_PATH, TOKEN_PATH, create_hub_app
 from a2a_protocol.server.echo import EchoExecutor
 from a2a_protocol.server.sql import SqlClientRegistry, SqlReplayCache, SqlRevocationList
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -43,6 +53,7 @@ class HubConfig:
     presence_heartbeat_seconds: float = 60
     max_delivery_attempts: int = 20
     retention_days: int = 90
+    sweep_seconds: float = 30
     extra_keys: list[dict[str, object]] = field(default_factory=list)
     """Previous public signing keys still accepted while tokens they signed live out."""
 
@@ -56,7 +67,20 @@ class Hub:
     presence: Presence
     inbox: Inbox
     artifacts: ArtifactStore
+    approvals: Approvals
+    snapshots: Snapshots
+    handoffs: Handoffs
+    groups: Groups
     extensions: list[Extension]
+
+    async def sweep(self) -> dict[str, int]:
+        """Expire approvals and handoff offers, and purge items and files past retention."""
+        return {
+            "approvals": await self.approvals.sweep(),
+            "handoffs": await self.handoffs.sweep(),
+            "inbox": await self.inbox.purge(),
+            "files": await self.artifacts.purge(),
+        }
 
 
 def hub_card(config: HubConfig) -> AgentCard:
@@ -111,8 +135,30 @@ def create_hub(
         max_file_bytes=config.max_file_bytes,
         retention_days=config.retention_days,
     )
-    extensions = [directory.extension(), presence.extension(), inbox.extension(), artifacts.extension()]
-    extensions += more_extensions or []
+    approvals = Approvals(engine, inbox)
+    snapshots = Snapshots(engine, inbox)
+    handoffs = Handoffs(engine, directory, inbox, snapshots)
+    groups = Groups(engine, directory, inbox)
+    parts = (directory, presence, inbox, artifacts, approvals, snapshots, handoffs, groups)
+    extensions = [part.extension() for part in parts] + (more_extensions or [])
+    hub: Hub | None = None
+
+    @asynccontextmanager
+    async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        async def sweeper() -> None:
+            while True:
+                await anyio.sleep(config.sweep_seconds)
+                try:
+                    assert hub is not None
+                    await hub.sweep()
+                except Exception:
+                    logger.exception("sweep failed")
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(sweeper)
+            yield
+            tg.cancel_scope.cancel()
+
     app = create_hub_app(
         card=hub_card(config),
         signing_key=config.signing_key,
@@ -135,5 +181,20 @@ def create_hub(
         extensions=extensions,
         max_body_bytes=config.max_body_bytes,
         max_file_bytes=config.max_file_bytes,
+        lifespan=lifespan,
     )
-    return Hub(app, clients, revocations, directory, presence, inbox, artifacts, extensions)
+    hub = Hub(
+        app,
+        clients,
+        revocations,
+        directory,
+        presence,
+        inbox,
+        artifacts,
+        approvals,
+        snapshots,
+        handoffs,
+        groups,
+        extensions,
+    )
+    return hub

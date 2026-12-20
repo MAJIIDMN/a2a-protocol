@@ -34,6 +34,7 @@ class Caller:
     scopes: frozenset[str]
     expires_at: int
     last_event_id: str | None = None
+    token_id: str = ""
 
     def has(self, scope: str) -> bool:
         return scope in self.scopes
@@ -197,6 +198,7 @@ class ExtensionRouter:
             scopes=principal.scopes,
             expires_at=principal.expires_at,
             last_event_id=request.headers.get("last-event-id") or params.get("lastEventId"),
+            token_id=principal.token_id,
         )
         needed = agent_scope(caller.agent_id) if method.scope == SELF else method.scope
         if needed is not None and not caller.has(needed):

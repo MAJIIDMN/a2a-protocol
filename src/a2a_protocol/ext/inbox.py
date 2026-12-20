@@ -6,7 +6,7 @@ import asyncio
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import anyio
@@ -26,6 +26,7 @@ from a2a.types import (
     AgentCapabilities,
     AgentCard,
     Artifact,
+    Message,
     Task,
     TaskArtifactUpdateEvent,
     TaskState,
@@ -43,12 +44,18 @@ from a2a_protocol.ext.directory import Directory, rfc3339
 from a2a_protocol.ext.presence import Presence
 from a2a_protocol.ext.router import SELF, Caller, Event, Extension, ExtError, Method
 from a2a_protocol.server.scopes import InsufficientScopeError, ScopePlugin
-from a2a_protocol.server.sql import add_participants, inbox_items
+from a2a_protocol.server.sql import add_participants, claim_context, inbox_items, owner_of
 
 URI = "https://a2a.majiidmn.tech/ext/inbox/v1"
 KINDS = frozenset({"message", "cancel", "event"})
-INTERRUPTED = frozenset({TaskState.TASK_STATE_INPUT_REQUIRED, TaskState.TASK_STATE_AUTH_REQUIRED})
 HOSTED_PATH = "/agents/{agent_id}"
+# The SDK runs one execute per message, so the executor stops when the agent waits for input too.
+STOP_STATES = frozenset(
+    {*TERMINAL_TASK_STATES, TaskState.TASK_STATE_INPUT_REQUIRED, TaskState.TASK_STATE_AUTH_REQUIRED}
+)
+
+StatusObserver = Callable[[str, str, str, str, TaskStatus], Awaitable[None]]
+"""Called with (agent_id, sender, task_id, context_id, status) after a hosted agent reports a status."""
 
 
 class _Owner(User):
@@ -90,6 +97,7 @@ class Inbox:
         self._wake: dict[str, anyio.Event] = defaultdict(anyio.Event)
         self._live: dict[str, asyncio.Queue[TaskStatusUpdateEvent | TaskArtifactUpdateEvent]] = {}
         self._streams: dict[str, int] = defaultdict(int)
+        self.status_observers: list[StatusObserver] = []
 
     def _notify(self, agent_id: str) -> None:
         self._wake.pop(agent_id, anyio.Event()).set()
@@ -207,10 +215,39 @@ class Inbox:
         else:
             _merge_artifact(task, event.artifact, event.append)
         live = self._live.get(event.task_id)
-        if live is not None:
-            await live.put(event)
-        else:
+        if live is None:
             await self._tasks.save(task, context)
+            return task
+        await live.put(event)
+        if isinstance(event, TaskStatusUpdateEvent) and event.status.state in STOP_STATES:
+            # Wait until the SDK has stored the state, so a later direct write cannot be overwritten by it.
+            with anyio.move_on_after(5):
+                while (stored := await self._tasks.get(event.task_id, context)) is None or (
+                    stored.status.state != event.status.state
+                ):
+                    await anyio.sleep(0.02)
+        return task
+
+    async def apply_status(self, sender: str, task_id: str, context_id: str, status: TaskStatus) -> Task:
+        return await self._apply(
+            sender, TaskStatusUpdateEvent(task_id=task_id, context_id=context_id, status=status)
+        )
+
+    async def task(self, sender: str, task_id: str) -> Task | None:
+        return await self._tasks.get(task_id, ServerCallContext(user=_Owner(sender)))
+
+    async def send_as(self, sender: str, target: str, message: Message) -> Task:
+        """Creates a task from `sender` to hosted `target` without an HTTP round trip (group fan-out)."""
+        message.task_id = message.task_id or uuid.uuid4().hex
+        message.context_id = message.context_id or uuid.uuid4().hex
+        task = new_task_from_user_message(message)
+        task.status.timestamp.GetCurrentTime()
+        await self._tasks.save(task, ServerCallContext(user=_Owner(sender)))
+        await add_participants(self._engine, task.context_id, [sender, target])
+        await claim_context(self._engine, task.context_id, target)
+        await self.enqueue(
+            target, "message", task.id, task.context_id, sender, {"message": MessageToDict(message)}
+        )
         return task
 
     async def _update(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
@@ -230,9 +267,9 @@ class Inbox:
                 task = await self._apply(sender, event)
             if "status" in params:
                 status = ParseDict(params["status"], TaskStatus(), ignore_unknown_fields=True)
-                task = await self._apply(
-                    sender, TaskStatusUpdateEvent(task_id=task_id, context_id=context_id, status=status)
-                )
+                task = await self.apply_status(sender, task_id, context_id, status)
+                for observer in self.status_observers:
+                    await observer(caller.agent_id, sender, task_id, context_id, status)
         except ParseError as e:
             raise ExtError(-32602, 400, f"invalid status or artifact: {e}") from e
         if task is None:
@@ -362,6 +399,10 @@ class _HostedPlugin(ServerPlugin):
             expires_at=0,
         )
         target = await self._directory.resolve(str(state.get("target", "")))
+        message: Any = getattr(request.payload, "message", None)
+        handoff = message.metadata.fields.get("handoff") if message is not None else None
+        if handoff is not None and handoff.struct_value.fields["toContextOwner"].bool_value:
+            target = await owner_of(self._directory.engine, message.context_id)
         # Missing and unreachable agents fail the same way, so ids cannot be probed.
         if target is None or target == caller.agent_id or not await self._directory.can_see(caller, target):
             raise InsufficientScopeError("agent not reachable")
@@ -384,27 +425,29 @@ class HostedExecutor(AgentExecutor):
         target = context.call_context.state["target"]
         sender = context.call_context.user.user_name
         task = context.current_task
+        is_new = task is None
         if task is None:
             task = new_task_from_user_message(context.message)
-            await event_queue.enqueue_event(task)
+            # Stored before the item is queued, so a fast agent can update it at once.
+            await self._inbox._tasks.save(task, ServerCallContext(user=_Owner(sender)))
         await add_participants(self._inbox.engine, task.context_id, [sender, target])
+        await claim_context(self._inbox.engine, task.context_id, target)
         channel: asyncio.Queue[TaskStatusUpdateEvent | TaskArtifactUpdateEvent] = asyncio.Queue()
         self._inbox._live[task.id] = channel
         try:
-            await self._inbox.enqueue(
-                target,
-                "message",
-                task.id,
-                task.context_id,
-                sender,
-                {"message": MessageToDict(context.message)},
-            )
+            payload = {"message": MessageToDict(context.message)}
+            await self._inbox.enqueue(target, "message", task.id, task.context_id, sender, payload)
+            if is_new:
+                await event_queue.enqueue_event(task)
+            else:
+                # A reply to a waiting task: the SDK answers the sender once an event arrives.
+                await TaskUpdater(event_queue, task.id, task.context_id).update_status(
+                    TaskState.TASK_STATE_WORKING
+                )
             while True:
                 event = await channel.get()
                 await event_queue.enqueue_event(event)
-                if isinstance(event, TaskStatusUpdateEvent) and (
-                    event.status.state in TERMINAL_TASK_STATES or event.status.state in INTERRUPTED
-                ):
+                if isinstance(event, TaskStatusUpdateEvent) and event.status.state in STOP_STATES:
                     return
         finally:
             self._inbox._live.pop(task.id, None)

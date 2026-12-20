@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager
 
 from a2a.plugins.manager import sequential
 from a2a.server.agent_execution import AgentExecutor
@@ -74,6 +75,7 @@ def create_hub_app(
     extensions: Sequence[Extension] = (),
     max_body_bytes: int = MAX_BODY_BYTES,
     max_file_bytes: int = MAX_FILE_BYTES,
+    lifespan: Callable[[Starlette], AbstractAsyncContextManager[None]] | None = None,
 ) -> Starlette:
     """Routes under FILES_PREFIX get `max_file_bytes`; every other body is capped at `max_body_bytes`."""
     declared = AgentCard()
@@ -101,7 +103,7 @@ def create_hub_app(
         *(Route(path, rpc_endpoint, methods=["POST"]) for path in (RPC_PATH, RPC_PATH + "/")),
         *create_rest_routes(handler, context_builder=ContextBuilder(), path_prefix=REST_PREFIX),
     ]
-    app = Starlette(routes=routes)
+    app = Starlette(routes=routes, lifespan=lifespan)
     app.add_middleware(
         BearerAuthMiddleware,
         verifier=verifier,

@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from a2a_protocol.auth import AgentKey, BearerAuth, TokenSource
@@ -96,8 +97,6 @@ async def env(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[E
     if request.param == "postgres":
         await migrate(engine, "base", downgrade=True)
         async with engine.begin() as conn:
-            from sqlalchemy import text
-
             await conn.execute(text("DROP TABLE IF EXISTS tasks"))
     await migrate(engine)
     config = HubConfig(
@@ -111,6 +110,10 @@ async def env(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[E
     hub = create_hub(engine, config)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=hub.app), base_url=BASE) as http:
         yield Env(hub, http)
+    if request.param == "postgres":
+        # The SDK creates its tasks table outside our migrations; drop it so other tests see a clean schema.
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP TABLE IF EXISTS tasks"))
     await engine.dispose()
 
 

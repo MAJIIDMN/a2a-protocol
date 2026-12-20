@@ -58,7 +58,7 @@ def next_token(offset: int, size: int, returned: int) -> str | None:
 
 class Directory:
     def __init__(self, engine: AsyncEngine, hub_url: str, signing_key: AgentKey) -> None:
-        self._engine = engine
+        self._engine = self.engine = engine
         self.hub_url = hub_url.rstrip("/")
         self._key = signing_key
         self.presence: PresenceLookup | None = None
