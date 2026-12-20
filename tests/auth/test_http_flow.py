@@ -31,11 +31,6 @@ AGENT = "laptop.job-hunt"
 BASE = "https://hub.test"
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 @dataclass
 class Hub:
     app: Starlette
@@ -84,9 +79,9 @@ def hub(clock: FakeClock) -> Hub:
 
 
 @pytest.fixture
-def agent_key(hub: Hub) -> AgentKey:
+async def agent_key(hub: Hub) -> AgentKey:
     key = AgentKey.generate(kid=AGENT)
-    hub.clients.register(AGENT, [key.public_jwk()], {"tasks:read", "tasks:send"})
+    await hub.clients.register(AGENT, [key.public_jwk()], {"tasks:read", "tasks:send"})
     return key
 
 
@@ -165,7 +160,7 @@ async def test_revoked_token_is_replaced_once_and_the_request_retried(
 ) -> None:
     auth = BearerAuth(source(agent_key, http, clock))
     await http.get("/whoami", auth=auth)
-    hub.revocations.revoke_agent(AGENT)
+    await hub.revocations.revoke_agent(AGENT)
     clock.advance(1)
 
     response = await http.get("/whoami", auth=auth)

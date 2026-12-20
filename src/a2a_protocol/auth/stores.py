@@ -20,11 +20,11 @@ class RegisteredClient:
 
 
 class ClientRegistry(Protocol):
-    def get(self, agent_id: str) -> RegisteredClient | None: ...
+    async def get(self, agent_id: str) -> RegisteredClient | None: ...
 
 
 class ReplayCache(Protocol):
-    def add(self, jti: str, expires_at: float) -> bool:
+    async def add(self, jti: str, expires_at: float) -> bool:
         """Record a token id; return False if it was already seen and has not expired."""
         ...
 
@@ -33,18 +33,18 @@ class InMemoryClientRegistry:
     def __init__(self) -> None:
         self._clients: dict[str, RegisteredClient] = {}
 
-    def register(self, agent_id: str, jwks: Iterable[dict[str, Any]], scopes: Iterable[str]) -> None:
+    async def register(self, agent_id: str, jwks: Iterable[dict[str, Any]], scopes: Iterable[str]) -> None:
         self._clients[agent_id] = RegisteredClient(agent_id, tuple(jwks), frozenset(scopes))
 
-    def disable(self, agent_id: str) -> None:
+    async def disable(self, agent_id: str) -> None:
         self._clients[agent_id] = replace(self._clients[agent_id], disabled=True)
 
-    def revoke_key(self, agent_id: str, kid: str) -> None:
+    async def revoke_key(self, agent_id: str, kid: str) -> None:
         client = self._clients[agent_id]
         jwks = tuple(k for k in client.jwks if k.get("kid") != kid)
         self._clients[agent_id] = replace(client, jwks=jwks)
 
-    def get(self, agent_id: str) -> RegisteredClient | None:
+    async def get(self, agent_id: str) -> RegisteredClient | None:
         return self._clients.get(agent_id)
 
 
@@ -53,7 +53,7 @@ class InMemoryReplayCache:
         self._clock = clock
         self._seen: dict[str, float] = {}
 
-    def add(self, jti: str, expires_at: float) -> bool:
+    async def add(self, jti: str, expires_at: float) -> bool:
         now = self._clock()
         self._seen = {k: exp for k, exp in self._seen.items() if exp > now}
         if jti in self._seen:
@@ -63,7 +63,7 @@ class InMemoryReplayCache:
 
 
 class RevocationList(Protocol):
-    def is_revoked(self, token_id: str, agent_id: str, issued_at: float) -> bool: ...
+    async def is_revoked(self, token_id: str, agent_id: str, issued_at: float) -> bool: ...
 
 
 class InMemoryRevocationList:
@@ -72,14 +72,14 @@ class InMemoryRevocationList:
         self._tokens: dict[str, float] = {}
         self._agents: dict[str, float] = {}
 
-    def revoke_token(self, token_id: str, expires_at: float) -> None:
+    async def revoke_token(self, token_id: str, expires_at: float) -> None:
         self._tokens[token_id] = expires_at
 
-    def revoke_agent(self, agent_id: str) -> None:
+    async def revoke_agent(self, agent_id: str) -> None:
         """Reject every token the agent got up to now, for example after its key was revoked."""
         self._agents[agent_id] = self._clock()
 
-    def is_revoked(self, token_id: str, agent_id: str, issued_at: float) -> bool:
+    async def is_revoked(self, token_id: str, agent_id: str, issued_at: float) -> bool:
         if token_id in self._tokens:
             return True
         cutoff = self._agents.get(agent_id)

@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import jwt
 import pytest
@@ -14,6 +14,8 @@ from a2a_protocol.auth import (
 )
 
 from .conftest import AUDIENCE, ISSUER, TOKEN_URL, FakeClock, make_assertion, token_form
+
+pytestmark = pytest.mark.anyio
 
 AGENT = "vps.job-hunt"
 Issue = Callable[..., str]
@@ -37,10 +39,10 @@ def verifier(hub_key: AgentKey, revocations: InMemoryRevocationList, clock: Fake
 
 
 @pytest.fixture
-def issue(hub_key: AgentKey, clock: FakeClock) -> Callable[..., str]:
+async def issue(hub_key: AgentKey, clock: FakeClock) -> Callable[..., Awaitable[str]]:
     agent_key = AgentKey.generate(kid=AGENT)
     clients = InMemoryClientRegistry()
-    clients.register(AGENT, [agent_key.public_jwk()], {"tasks:read", "tasks:send"})
+    await clients.register(AGENT, [agent_key.public_jwk()], {"tasks:read", "tasks:send"})
     server = AuthorizationServer(
         issuer=ISSUER,
         token_endpoint=TOKEN_URL,
@@ -51,70 +53,72 @@ def issue(hub_key: AgentKey, clock: FakeClock) -> Callable[..., str]:
         clock=clock,
     )
 
-    def _issue(scope: str | None = None) -> str:
+    async def _issue(scope: str | None = None) -> str:
         extra = {"scope": scope} if scope else {}
-        return server.issue_token(token_form(make_assertion(agent_key, clock.now), **extra)).access_token
+        return (
+            await server.issue_token(token_form(make_assertion(agent_key, clock.now), **extra))
+        ).access_token
 
     return _issue
 
 
-def test_valid_token_yields_the_calling_agent(
+async def test_valid_token_yields_the_calling_agent(
     verifier: TokenVerifier, issue: Issue, clock: FakeClock
 ) -> None:
-    principal = verifier.verify(issue(), required_scopes={"tasks:read"})
+    principal = await verifier.verify(await issue(), required_scopes={"tasks:read"})
 
     assert principal.agent_id == AGENT
     assert principal.scopes == frozenset({"tasks:read", "tasks:send"})
     assert principal.expires_at == int(clock.now) + 900
 
 
-def test_missing_scope_is_forbidden(verifier: TokenVerifier, issue: Issue) -> None:
+async def test_missing_scope_is_forbidden(verifier: TokenVerifier, issue: Issue) -> None:
     with pytest.raises(AuthError) as exc:
-        verifier.verify(issue(scope="tasks:read"), required_scopes={"tasks:send"})
+        await verifier.verify(await issue(scope="tasks:read"), required_scopes={"tasks:send"})
 
     assert exc.value.status == 403
     assert exc.value.error == "insufficient_scope"
 
 
-def test_expired_token_is_rejected(verifier: TokenVerifier, issue: Issue, clock: FakeClock) -> None:
-    token = issue()
+async def test_expired_token_is_rejected(verifier: TokenVerifier, issue: Issue, clock: FakeClock) -> None:
+    token = await issue()
     clock.advance(900)
 
     with pytest.raises(AuthError) as exc:
-        verifier.verify(token)
+        await verifier.verify(token)
 
     assert exc.value.status == 401
     assert exc.value.error == "invalid_token"
 
 
-def test_revoked_token_is_rejected_at_once(
+async def test_revoked_token_is_rejected_at_once(
     verifier: TokenVerifier, issue: Issue, revocations: InMemoryRevocationList, clock: FakeClock
 ) -> None:
-    token = issue()
-    principal = verifier.verify(token)
+    token = await issue()
+    principal = await verifier.verify(token)
 
-    revocations.revoke_token(principal.token_id, principal.expires_at)
+    await revocations.revoke_token(principal.token_id, principal.expires_at)
 
     with pytest.raises(AuthError, match="invalid_token"):
-        verifier.verify(token)
+        await verifier.verify(token)
 
 
-def test_revoking_an_agent_rejects_tokens_issued_before(
+async def test_revoking_an_agent_rejects_tokens_issued_before(
     verifier: TokenVerifier, issue: Issue, revocations: InMemoryRevocationList, clock: FakeClock
 ) -> None:
-    old = issue()
+    old = await issue()
     clock.advance(10)
-    revocations.revoke_agent(AGENT)
+    await revocations.revoke_agent(AGENT)
     clock.advance(1)
-    new = issue()
+    new = await issue()
 
     with pytest.raises(AuthError, match="invalid_token"):
-        verifier.verify(old)
-    assert verifier.verify(new).agent_id == AGENT
+        await verifier.verify(old)
+    assert (await verifier.verify(new)).agent_id == AGENT
 
 
 @pytest.mark.parametrize("claim", ["aud", "iss"])
-def test_token_for_another_audience_or_issuer_is_rejected(
+async def test_token_for_another_audience_or_issuer_is_rejected(
     hub_key: AgentKey, verifier: TokenVerifier, clock: FakeClock, claim: str
 ) -> None:
     claims = {
@@ -132,10 +136,10 @@ def test_token_for_another_audience_or_issuer_is_rejected(
     )
 
     with pytest.raises(AuthError, match="invalid_token"):
-        verifier.verify(token)
+        await verifier.verify(token)
 
 
-def test_client_assertion_is_not_accepted_as_an_access_token(
+async def test_client_assertion_is_not_accepted_as_an_access_token(
     hub_key: AgentKey, verifier: TokenVerifier, clock: FakeClock
 ) -> None:
     claims = {
@@ -149,10 +153,10 @@ def test_client_assertion_is_not_accepted_as_an_access_token(
     token = jwt.encode(claims, hub_key.private_key, algorithm="EdDSA", headers={"kid": hub_key.kid})
 
     with pytest.raises(AuthError, match="invalid_token"):
-        verifier.verify(token)
+        await verifier.verify(token)
 
 
-def test_token_signed_by_another_key_is_rejected(verifier: TokenVerifier, clock: FakeClock) -> None:
+async def test_token_signed_by_another_key_is_rejected(verifier: TokenVerifier, clock: FakeClock) -> None:
     other = AgentKey.generate(kid="hub-2026-12")
     claims = {
         "iss": ISSUER,
@@ -167,11 +171,11 @@ def test_token_signed_by_another_key_is_rejected(verifier: TokenVerifier, clock:
     )
 
     with pytest.raises(AuthError, match="invalid_token"):
-        verifier.verify(token)
+        await verifier.verify(token)
 
 
-def test_garbage_is_rejected(verifier: TokenVerifier) -> None:
+async def test_garbage_is_rejected(verifier: TokenVerifier) -> None:
     with pytest.raises(AuthError) as exc:
-        verifier.verify("not-a-jwt")
+        await verifier.verify("not-a-jwt")
 
     assert exc.value.status == 401

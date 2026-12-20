@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -23,11 +23,6 @@ from a2a_protocol.server import EchoExecutor, create_hub_app
 
 BASE = "https://hub.test"
 TOKEN_URL = f"{BASE}/oauth/token"
-
-
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
 
 
 @dataclass
@@ -80,16 +75,16 @@ async def http(hub: Hub) -> AsyncIterator[httpx.AsyncClient]:
         yield client
 
 
-AgentFactory = Callable[..., BearerAuth]
+AgentFactory = Callable[..., Awaitable[BearerAuth]]
 
 
 @pytest.fixture
-def agent(hub: Hub, http: httpx.AsyncClient) -> AgentFactory:
+async def agent(hub: Hub, http: httpx.AsyncClient) -> AgentFactory:
     """Registers an agent and returns httpx auth that acts as it."""
 
-    def make(agent_id: str, scopes: set[str] | None = None) -> BearerAuth:
+    async def make(agent_id: str, scopes: set[str] | None = None) -> BearerAuth:
         key = AgentKey.generate(kid=agent_id)
-        hub.clients.register(agent_id, [key.public_jwk()], scopes or {"tasks:send", "tasks:read"})
+        await hub.clients.register(agent_id, [key.public_jwk()], scopes or {"tasks:send", "tasks:read"})
         return BearerAuth(TokenSource(key=key, token_url=TOKEN_URL, http=http))
 
     return make

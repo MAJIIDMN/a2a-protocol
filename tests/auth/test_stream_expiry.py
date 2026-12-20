@@ -9,11 +9,6 @@ from a2a_protocol.auth import ReauthRequired, stream_until_expiry
 from .conftest import FakeClock
 
 
-@pytest.fixture
-def anyio_backend() -> str:
-    return "asyncio"
-
-
 async def items(*values: str, then_wait: bool = False) -> AsyncIterator[str]:
     for v in values:
         yield v

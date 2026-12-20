@@ -23,7 +23,7 @@ NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 def token_route(server: AuthorizationServer, path: str = "/oauth/token") -> Route:
     async def endpoint(request: Request) -> JSONResponse:
         try:
-            response = server.issue_token(await _read_form(request))
+            response = await server.issue_token(await _read_form(request))
         except OAuthError as e:
             headers = dict(NO_STORE)
             if e.status == 401:
@@ -84,7 +84,7 @@ class BearerAuthMiddleware:
             await self.app(scope, receive, send)
             return
         try:
-            principal = self.verifier.verify(_bearer_token(scope))
+            principal = await self.verifier.verify(_bearer_token(scope))
         except AuthError as e:
             await _reject(e, send)
             return

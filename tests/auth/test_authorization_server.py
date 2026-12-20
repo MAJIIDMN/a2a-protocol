@@ -11,6 +11,8 @@ from a2a_protocol.auth import (
 
 from .conftest import AUDIENCE, ISSUER, TOKEN_URL, FakeClock, make_assertion, token_form
 
+pytestmark = pytest.mark.anyio
+
 AGENT = "laptop.job-hunt"
 SCOPES = {"agent:laptop.job-hunt", "tasks:send", "tasks:read", "directory:read"}
 
@@ -26,9 +28,9 @@ def hub_key() -> AgentKey:
 
 
 @pytest.fixture
-def clients(agent_key: AgentKey) -> InMemoryClientRegistry:
+async def clients(agent_key: AgentKey) -> InMemoryClientRegistry:
     registry = InMemoryClientRegistry()
-    registry.register(AGENT, [agent_key.public_jwk()], SCOPES)
+    await registry.register(AGENT, [agent_key.public_jwk()], SCOPES)
     return registry
 
 
@@ -56,10 +58,10 @@ def decode(token: str, hub_key: AgentKey) -> dict[str, object]:
     )
 
 
-def test_valid_assertion_gets_a_15_minute_access_token(
+async def test_valid_assertion_gets_a_15_minute_access_token(
     server: AuthorizationServer, agent_key: AgentKey, hub_key: AgentKey, clock: FakeClock
 ) -> None:
-    response = server.issue_token(token_form(make_assertion(agent_key, clock.now)))
+    response = await server.issue_token(token_form(make_assertion(agent_key, clock.now)))
 
     claims = decode(response.access_token, hub_key)
     assert response.token_type == "Bearer"
@@ -72,37 +74,37 @@ def test_valid_assertion_gets_a_15_minute_access_token(
     assert jwt.get_unverified_header(response.access_token)["typ"] == "at+jwt"
 
 
-def test_requested_scopes_narrow_the_token(
+async def test_requested_scopes_narrow_the_token(
     server: AuthorizationServer, agent_key: AgentKey, hub_key: AgentKey, clock: FakeClock
 ) -> None:
     form = token_form(make_assertion(agent_key, clock.now), scope="tasks:read directory:read")
 
-    response = server.issue_token(form)
+    response = await server.issue_token(form)
 
     assert decode(response.access_token, hub_key)["scope"] == "directory:read tasks:read"
     assert response.scope == "directory:read tasks:read"
 
 
-def test_scope_outside_the_registration_is_refused(
+async def test_scope_outside_the_registration_is_refused(
     server: AuthorizationServer, agent_key: AgentKey, clock: FakeClock
 ) -> None:
     form = token_form(make_assertion(agent_key, clock.now), scope="tasks:read admin")
 
     with pytest.raises(OAuthError) as exc:
-        server.issue_token(form)
+        await server.issue_token(form)
 
     assert exc.value.error == "invalid_scope"
     assert exc.value.status == 400
 
 
-def test_replayed_assertion_is_refused(
+async def test_replayed_assertion_is_refused(
     server: AuthorizationServer, agent_key: AgentKey, clock: FakeClock
 ) -> None:
     assertion = make_assertion(agent_key, clock.now)
-    server.issue_token(token_form(assertion))
+    await server.issue_token(token_form(assertion))
 
     with pytest.raises(OAuthError) as exc:
-        server.issue_token(token_form(assertion))
+        await server.issue_token(token_form(assertion))
 
     assert exc.value.error == "invalid_client"
     assert exc.value.status == 401
@@ -118,44 +120,44 @@ def test_replayed_assertion_is_refused(
         pytest.param({"sub": "vps.job-hunt"}, id="sub-differs-from-iss"),
     ],
 )
-def test_malformed_assertion_is_refused(
+async def test_malformed_assertion_is_refused(
     server: AuthorizationServer, agent_key: AgentKey, clock: FakeClock, overrides: dict[str, object]
 ) -> None:
     with pytest.raises(OAuthError) as exc:
-        server.issue_token(token_form(make_assertion(agent_key, clock.now, **overrides)))
+        await server.issue_token(token_form(make_assertion(agent_key, clock.now, **overrides)))
 
     assert exc.value.error == "invalid_client"
 
 
-def test_assertion_signed_by_an_unregistered_key_is_refused(
+async def test_assertion_signed_by_an_unregistered_key_is_refused(
     server: AuthorizationServer, clock: FakeClock
 ) -> None:
     impostor = AgentKey.generate(kid=AGENT)
 
     with pytest.raises(OAuthError) as exc:
-        server.issue_token(token_form(make_assertion(impostor, clock.now)))
+        await server.issue_token(token_form(make_assertion(impostor, clock.now)))
 
     assert exc.value.error == "invalid_client"
 
 
-def test_unknown_or_disabled_client_is_refused(
+async def test_unknown_or_disabled_client_is_refused(
     server: AuthorizationServer, clients: InMemoryClientRegistry, agent_key: AgentKey, clock: FakeClock
 ) -> None:
     stranger = AgentKey.generate(kid="stranger")
     with pytest.raises(OAuthError, match="invalid_client"):
-        server.issue_token(token_form(make_assertion(stranger, clock.now)))
+        await server.issue_token(token_form(make_assertion(stranger, clock.now)))
 
-    clients.disable(AGENT)
+    await clients.disable(AGENT)
     with pytest.raises(OAuthError, match="invalid_client"):
-        server.issue_token(token_form(make_assertion(agent_key, clock.now)))
+        await server.issue_token(token_form(make_assertion(agent_key, clock.now)))
 
 
-def test_unsigned_assertion_is_refused(server: AuthorizationServer, clock: FakeClock) -> None:
+async def test_unsigned_assertion_is_refused(server: AuthorizationServer, clock: FakeClock) -> None:
     claims = {"iss": AGENT, "sub": AGENT, "aud": TOKEN_URL, "exp": int(clock.now) + 60, "jti": "x"}
     unsigned = jwt.encode(claims, None, algorithm="none")
 
     with pytest.raises(OAuthError, match="invalid_client"):
-        server.issue_token(token_form(unsigned))
+        await server.issue_token(token_form(unsigned))
 
 
 @pytest.mark.parametrize(
@@ -166,20 +168,20 @@ def test_unsigned_assertion_is_refused(server: AuthorizationServer, clock: FakeC
         pytest.param({"client_assertion": ""}, "invalid_request", id="no-assertion"),
     ],
 )
-def test_bad_request_shape_is_refused(
+async def test_bad_request_shape_is_refused(
     server: AuthorizationServer, agent_key: AgentKey, clock: FakeClock, form: dict[str, str], error: str
 ) -> None:
     with pytest.raises(OAuthError) as exc:
-        server.issue_token({**token_form(make_assertion(agent_key, clock.now)), **form})
+        await server.issue_token({**token_form(make_assertion(agent_key, clock.now)), **form})
 
     assert exc.value.error == error
     assert exc.value.status == 400
 
 
-def test_client_id_must_match_the_assertion(
+async def test_client_id_must_match_the_assertion(
     server: AuthorizationServer, agent_key: AgentKey, clock: FakeClock
 ) -> None:
     form = token_form(make_assertion(agent_key, clock.now), client_id="vps.job-hunt")
 
     with pytest.raises(OAuthError, match="invalid_client"):
-        server.issue_token(form)
+        await server.issue_token(form)

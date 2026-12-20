@@ -75,7 +75,7 @@ class AuthorizationServer:
         self._clock = clock
         self._ttl = token_ttl
 
-    def issue_token(self, form: Mapping[str, str]) -> TokenResponse:
+    async def issue_token(self, form: Mapping[str, str]) -> TokenResponse:
         if form.get("grant_type") != "client_credentials":
             raise OAuthError("unsupported_grant_type", "only client_credentials is supported")
         if form.get("client_assertion_type") != ASSERTION_TYPE:
@@ -84,11 +84,11 @@ class AuthorizationServer:
         if not assertion:
             raise OAuthError("invalid_request", "client_assertion is required")
 
-        client = self._authenticate(assertion, form.get("client_id"))
+        client = await self._authenticate(assertion, form.get("client_id"))
         scopes = self._grant_scopes(client.scopes, form.get("scope"))
         return self._mint(client.agent_id, scopes)
 
-    def _authenticate(self, assertion: str, client_id: str | None) -> RegisteredClient:
+    async def _authenticate(self, assertion: str, client_id: str | None) -> RegisteredClient:
         try:
             header = jwt.get_unverified_header(assertion)
             unverified = jwt.decode(assertion, options={"verify_signature": False})
@@ -101,7 +101,7 @@ class AuthorizationServer:
         if client_id is not None and client_id != agent_id:
             raise _invalid_client("client_id does not match the assertion")
 
-        client = self._clients.get(agent_id)
+        client = await self._clients.get(agent_id)
         if client is None or client.disabled:
             raise _invalid_client("unknown or disabled client")
 
@@ -113,7 +113,7 @@ class AuthorizationServer:
             raise _invalid_client(f"client_assertion rejected: {e}") from e
         if claims["exp"] - now > MAX_ASSERTION_LIFETIME:
             raise _invalid_client(f"assertion lifetime exceeds {MAX_ASSERTION_LIFETIME} seconds")
-        if not self._replay.add(f"{agent_id}:{claims['jti']}", claims["exp"]):
+        if not await self._replay.add(f"{agent_id}:{claims['jti']}", claims["exp"]):
             raise _invalid_client("client_assertion was already used")
         return client
 

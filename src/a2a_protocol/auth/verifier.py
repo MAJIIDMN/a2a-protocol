@@ -54,7 +54,7 @@ class TokenVerifier:
         self._revocations = revocations
         self._clock = clock
 
-    def verify(self, token: str, required_scopes: Iterable[str] = ()) -> Principal:
+    async def verify(self, token: str, required_scopes: Iterable[str] = ()) -> Principal:
         claims = self._decode(token)
         principal = Principal(
             agent_id=claims["sub"],
@@ -62,7 +62,7 @@ class TokenVerifier:
             token_id=claims["jti"],
             expires_at=int(claims["exp"]),
         )
-        if self._revocations.is_revoked(principal.token_id, principal.agent_id, claims.get("iat", 0)):
+        if await self._revocations.is_revoked(principal.token_id, principal.agent_id, claims.get("iat", 0)):
             raise _invalid("token has been revoked")
         missing = set(required_scopes) - principal.scopes
         if missing:

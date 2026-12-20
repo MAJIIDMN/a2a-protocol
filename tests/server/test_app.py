@@ -29,7 +29,7 @@ async def test_health_check_needs_no_token(http: httpx.AsyncClient) -> None:
 async def test_send_message_runs_the_executor_for_the_calling_agent(
     http: httpx.AsyncClient, agent: AgentFactory
 ) -> None:
-    auth = agent("laptop.job-hunt")
+    auth = await agent("laptop.job-hunt")
 
     response = await http.post("/a2a", json=send_message("hello hub"), headers=A2A_HEADERS, auth=auth)
 
@@ -47,7 +47,7 @@ async def test_a2a_endpoint_without_token_is_401(http: httpx.AsyncClient) -> Non
 
 @pytest.mark.anyio
 async def test_another_agent_cannot_read_the_task(http: httpx.AsyncClient, agent: AgentFactory) -> None:
-    owner, other = agent("laptop.job-hunt"), agent("vps.job-hunt")
+    owner, other = await agent("laptop.job-hunt"), await agent("vps.job-hunt")
     sent = await http.post("/a2a", json=send_message("private"), headers=A2A_HEADERS, auth=owner)
     task_id = sent.json()["result"]["task"]["id"]
 
