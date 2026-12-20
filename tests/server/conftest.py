@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -8,6 +9,9 @@ import pytest
 from a2a.server.tasks import InMemoryTaskStore
 from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
 
 from a2a_protocol.auth import (
     AgentKey,
@@ -25,15 +29,32 @@ BASE = "https://hub.test"
 TOKEN_URL = f"{BASE}/oauth/token"
 
 
+MAX_FILE_BYTES = 6 * 1024 * 1024
+
+
 @dataclass
 class Hub:
     app: Starlette
     hub_key: AgentKey
     clients: InMemoryClientRegistry
+    upload_dir: Path
+
+
+def upload_route(upload_dir: Path) -> Route:
+    """Stands in for the artifact-store upload: streams the body to disk chunk by chunk."""
+
+    async def put(request: Request) -> JSONResponse:
+        path = upload_dir / request.path_params["file_id"]
+        with path.open("wb") as out:
+            async for chunk in request.stream():
+                out.write(chunk)
+        return JSONResponse({"bytes": path.stat().st_size})
+
+    return Route("/files/{file_id}", put, methods=["PUT"])
 
 
 @pytest.fixture
-def hub() -> Hub:
+def hub(tmp_path: Path) -> Hub:
     hub_key = AgentKey.generate(kid="hub-2026-12")
     clients = InMemoryClientRegistry()
     revocations = InMemoryRevocationList()
@@ -65,8 +86,10 @@ def hub() -> Hub:
         ),
         executor=EchoExecutor(),
         task_store=InMemoryTaskStore(),
+        extra_routes=[upload_route(tmp_path)],
+        max_file_bytes=MAX_FILE_BYTES,
     )
-    return Hub(app, hub_key, clients)
+    return Hub(app, hub_key, clients, tmp_path)
 
 
 @pytest.fixture

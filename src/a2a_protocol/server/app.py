@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from a2a.plugins.manager import sequential
 from a2a.server.agent_execution import AgentExecutor
 from a2a.server.context import ServerCallContext
@@ -24,6 +26,7 @@ from a2a_protocol.auth import (
     token_route,
 )
 from a2a_protocol.server.access_log import AccessLogMiddleware
+from a2a_protocol.server.limits import BodyLimitMiddleware
 from a2a_protocol.server.scopes import ScopePlugin
 
 CARD_PATH = "/.well-known/agent-card.json"
@@ -31,6 +34,9 @@ TOKEN_PATH = "/oauth/token"
 HEALTH_PATH = "/healthz"
 RPC_PATH = "/a2a"
 REST_PREFIX = "/a2a/rest"
+FILES_PREFIX = "/files/"
+MAX_BODY_BYTES = 1024 * 1024
+MAX_FILE_BYTES = 50 * 1024 * 1024
 
 
 class _ContextBuilder(DefaultServerCallContextBuilder):
@@ -54,7 +60,11 @@ def create_hub_app(
     verifier: TokenVerifier,
     executor: AgentExecutor,
     task_store: TaskStore,
+    extra_routes: Sequence[BaseRoute] = (),
+    max_body_bytes: int = MAX_BODY_BYTES,
+    max_file_bytes: int = MAX_FILE_BYTES,
 ) -> Starlette:
+    """Routes under FILES_PREFIX get `max_file_bytes`; every other body is capped at `max_body_bytes`."""
     signed = sign_card(card, signing_key)
     handler = DefaultRequestHandler(
         agent_executor=executor,
@@ -63,6 +73,8 @@ def create_hub_app(
         plugins=sequential(ScopePlugin()),
     )
     routes: list[BaseRoute] = [
+        # Before the SDK routes: its REST routes end in a catch-all /{tenant} mount.
+        *extra_routes,
         *create_agent_card_routes(signed, card_url=CARD_PATH),
         token_route(auth_server, path=TOKEN_PATH),
         Route(HEALTH_PATH, _health),
@@ -72,6 +84,9 @@ def create_hub_app(
     app = Starlette(routes=routes)
     app.add_middleware(
         BearerAuthMiddleware, verifier=verifier, public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH)
+    )
+    app.add_middleware(
+        BodyLimitMiddleware, default_limit=max_body_bytes, prefix_limits={FILES_PREFIX: max_file_bytes}
     )
     app.add_middleware(AccessLogMiddleware)  # outermost, so rejected requests are logged too
     return app
