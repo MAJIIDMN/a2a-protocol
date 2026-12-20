@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from a2a.types import AgentExtension
-from google.protobuf import struct_pb2  # type: ignore[import-untyped]
+from google.protobuf import struct_pb2
 from sse_starlette import EventSourceResponse, ServerSentEvent
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response

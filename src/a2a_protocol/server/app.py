@@ -16,6 +16,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import BaseRoute, Route
+from starlette.types import Scope
 
 from a2a_protocol.auth import (
     AgentKey,
@@ -40,7 +41,15 @@ MAX_BODY_BYTES = 1024 * 1024
 MAX_FILE_BYTES = 50 * 1024 * 1024
 
 
-class _ContextBuilder(DefaultServerCallContextBuilder):
+def _public(scope: Scope) -> bool:
+    """Hosted agent cards, and file URLs that carry their own signature, need no bearer token."""
+    path: str = scope["path"]
+    if path.startswith("/agents/") and path.endswith(CARD_PATH):
+        return True
+    return path.startswith(FILES_PREFIX) and b"sig=" in scope.get("query_string", b"")
+
+
+class ContextBuilder(DefaultServerCallContextBuilder):
     """Drops the Authorization header from the call context; the a2a-sdk logs that context at DEBUG."""
 
     def build(self, request: Request) -> ServerCallContext:
@@ -78,7 +87,7 @@ def create_hub_app(
         agent_card=signed,
         plugins=sequential(ScopePlugin()),
     )
-    rpc = create_jsonrpc_routes(handler, rpc_url=RPC_PATH, context_builder=_ContextBuilder())
+    rpc = create_jsonrpc_routes(handler, rpc_url=RPC_PATH, context_builder=ContextBuilder())
     rpc_endpoint = router.wrap_rpc(rpc[0].endpoint)
     routes: list[BaseRoute] = [
         # Before the SDK routes: its REST routes end in a catch-all /{tenant} mount.
@@ -90,11 +99,14 @@ def create_hub_app(
         Route(HEALTH_PATH, _health),
         # httpx clients with base_url set to the interface URL post to '/a2a/'.
         *(Route(path, rpc_endpoint, methods=["POST"]) for path in (RPC_PATH, RPC_PATH + "/")),
-        *create_rest_routes(handler, context_builder=_ContextBuilder(), path_prefix=REST_PREFIX),
+        *create_rest_routes(handler, context_builder=ContextBuilder(), path_prefix=REST_PREFIX),
     ]
     app = Starlette(routes=routes)
     app.add_middleware(
-        BearerAuthMiddleware, verifier=verifier, public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH)
+        BearerAuthMiddleware,
+        verifier=verifier,
+        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH),
+        public_when=_public,
     )
     app.add_middleware(
         BodyLimitMiddleware, default_limit=max_body_bytes, prefix_limits={FILES_PREFIX: max_file_bytes}
