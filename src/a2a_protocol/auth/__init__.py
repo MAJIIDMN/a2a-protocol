@@ -1,6 +1,7 @@
 """OAuth 2.0 client credentials with private_key_jwt, token issuing and checking, and Agent Card
 signing."""
 
+from a2a_protocol.auth.cards import CardVerificationError, sign_card, verify_card
 from a2a_protocol.auth.client import BearerAuth, TokenSource, client_assertion
 from a2a_protocol.auth.http import AgentUser, BearerAuthMiddleware, token_route
 from a2a_protocol.auth.keys import AgentKey
@@ -23,6 +24,7 @@ __all__ = [
     "AuthorizationServer",
     "BearerAuth",
     "BearerAuthMiddleware",
+    "CardVerificationError",
     "ClientRegistry",
     "InMemoryClientRegistry",
     "InMemoryReplayCache",
@@ -36,5 +38,7 @@ __all__ = [
     "TokenSource",
     "TokenVerifier",
     "client_assertion",
+    "sign_card",
     "token_route",
+    "verify_card",
 ]
