@@ -28,3 +28,4 @@ build/
 runs/
 reports/
 data/raw/
+.tck/

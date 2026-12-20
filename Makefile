@@ -2,7 +2,7 @@
 unexport PYTHONPATH
 RUN := uv run --no-sync
 
-.PHONY: help setup lint format types test check
+.PHONY: help setup lint format types test check tck
 
 help:             ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -24,4 +24,7 @@ types:            ## mypy --strict on the package
 test:             ## test suite
 	$(RUN) pytest
 
-check: lint types test  ## everything CI runs except gitleaks
+check: lint types test  ## everything CI runs except gitleaks and the TCK
+
+tck:              ## A2A TCK MUST suite against a local conformance hub (clones the TCK into .tck/)
+	TCK_DIR=$(CURDIR)/.tck ./conformance/run-tck.sh

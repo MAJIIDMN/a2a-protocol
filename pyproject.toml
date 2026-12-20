@@ -31,7 +31,14 @@ postgresql = ["a2a-sdk[postgresql]>=1.4.1,<1.5"]
 Repository = "https://github.com/MAJIIDMN/a2a-protocol"
 
 [dependency-groups]
-dev = ["pytest>=9.2", "anyio>=4.16", "ruff>=0.17.8", "mypy>=2.5", "pre-commit>=4.0"]
+dev = [
+    "pytest>=9.2",
+    "anyio>=4.16",
+    "ruff>=0.17.8",
+    "mypy>=2.5",
+    "pre-commit>=4.0",
+    "uvicorn>=0.34",
+]
 
 [build-system]
 requires = ["hatchling>=1.27"]

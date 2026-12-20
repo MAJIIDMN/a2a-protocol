@@ -1,0 +1,8 @@
+# A2A TCK MUST tests that also fail against the TCK's own reference server on a2a-sdk 1.4.1
+# (checked 2026-12-20, TCK 1.0.0.alpha3). They come from the SDK's HTTP+JSON binding, not the hub:
+# error replies use Content-Type application/a2a+json, and cancelling a finished task answers 400.
+# Remove a line once a2a-sdk fixes it; the run fails on any failure not listed here.
+tests/compatibility/core_operations/test_error_handling.py::TestRestErrorStructure::test_error_uses_aip193_format
+tests/compatibility/core_operations/test_task_lifecycle.py::TestCancelTask::test_cancel_terminal_task_returns_error[http_json]
+tests/compatibility/core_operations/test_transport_behavior.py::TestRestFormat::test_response_content_type
+tests/compatibility/http_json/test_problem_details.py::TestAIP193ErrorFormat::test_error_content_type
