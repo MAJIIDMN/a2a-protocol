@@ -1,0 +1,2 @@
+# A type alias (PrivateKey = Ed25519PrivateKey | EllipticCurvePrivateKey), not a secret.
+d3f144c8c59a68ea2e23bdb5602816c0cb1b8605:src/a2a_protocol/auth/keys.py:generic-api-key:15
