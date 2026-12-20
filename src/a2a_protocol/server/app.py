@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from a2a.plugins.manager import sequential
 from a2a.server.agent_execution import AgentExecutor
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.routes import create_agent_card_routes, create_jsonrpc_routes, create_rest_routes
@@ -20,6 +21,7 @@ from a2a_protocol.auth import (
     sign_card,
     token_route,
 )
+from a2a_protocol.server.scopes import ScopePlugin
 
 CARD_PATH = "/.well-known/agent-card.json"
 TOKEN_PATH = "/oauth/token"
@@ -42,7 +44,12 @@ def create_hub_app(
     task_store: TaskStore,
 ) -> Starlette:
     signed = sign_card(card, signing_key)
-    handler = DefaultRequestHandler(agent_executor=executor, task_store=task_store, agent_card=signed)
+    handler = DefaultRequestHandler(
+        agent_executor=executor,
+        task_store=task_store,
+        agent_card=signed,
+        plugins=sequential(ScopePlugin()),
+    )
     routes: list[BaseRoute] = [
         *create_agent_card_routes(signed, card_url=CARD_PATH),
         token_route(auth_server, path=TOKEN_PATH),

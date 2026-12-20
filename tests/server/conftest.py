@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 from a2a.server.tasks import InMemoryTaskStore
-from a2a.types import AgentCapabilities, AgentCard, AgentInterface
+from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 from starlette.applications import Starlette
 
 from a2a_protocol.auth import (
@@ -47,7 +47,10 @@ def hub() -> Hub:
         description="Test hub",
         version="0.0.1",
         capabilities=AgentCapabilities(streaming=True),
-        supported_interfaces=[AgentInterface(url=f"{BASE}/a2a", protocol_binding="JSONRPC")],
+        supported_interfaces=[
+            AgentInterface(url=f"{BASE}/a2a", protocol_binding="JSONRPC", protocol_version="1.0")
+        ],
+        skills=[AgentSkill(id="echo", name="Echo", description="Returns the text it gets", tags=["test"])],
         default_input_modes=["text/plain"],
         default_output_modes=["text/plain"],
     )
