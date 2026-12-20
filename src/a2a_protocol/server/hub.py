@@ -15,6 +15,7 @@ from a2a.types import (
     AgentCapabilities,
     AgentCard,
     AgentInterface,
+    AgentSkill,
     HTTPAuthSecurityScheme,
     SecurityRequirement,
     SecurityScheme,
@@ -96,6 +97,14 @@ def hub_card(config: HubConfig) -> AgentCard:
         capabilities=AgentCapabilities(streaming=True, push_notifications=False),
         default_input_modes=["text/plain"],
         default_output_modes=["text/plain"],
+        skills=[
+            AgentSkill(
+                id="relay",
+                name="Relay",
+                description="Hosts agents without a public URL and relays tasks to them",
+                tags=["relay", "directory"],
+            )
+        ],
         security_schemes={
             "bearer": SecurityScheme(
                 http_auth_security_scheme=HTTPAuthSecurityScheme(scheme="Bearer", bearer_format="JWT")

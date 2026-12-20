@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
-from a2a.types import AgentCapabilities, AgentCard, AgentExtension, AgentInterface
+from a2a.types import AgentCapabilities, AgentCard, AgentExtension, AgentInterface, AgentSkill
 from google.protobuf import struct_pb2
 from google.protobuf.json_format import MessageToDict, ParseDict
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -119,6 +119,10 @@ class Directory:
             card.version = "0.0.0"
             card.default_input_modes.append("text/plain")
             card.default_output_modes.append("text/plain")
+        if not card.skills:
+            card.skills.append(
+                AgentSkill(id="chat", name="Chat", description="Takes tasks as text", tags=["chat"])
+            )
         card.capabilities.CopyFrom(
             AgentCapabilities(streaming=True, extensions=list(card.capabilities.extensions))
         )

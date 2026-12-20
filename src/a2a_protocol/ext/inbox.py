@@ -25,6 +25,8 @@ from a2a.server.tasks import TaskStore, TaskUpdater
 from a2a.types import (
     AgentCapabilities,
     AgentCard,
+    AgentInterface,
+    AgentSkill,
     Artifact,
     Message,
     Task,
@@ -370,7 +372,7 @@ class Inbox:
         handler = DefaultRequestHandler(
             agent_executor=HostedExecutor(self),
             task_store=self._tasks,
-            agent_card=AgentCard(name="hosted agent", capabilities=AgentCapabilities(streaming=True)),
+            agent_card=directory_placeholder_card(self._directory.hub_url),
             plugins=sequential(ScopePlugin(), _HostedPlugin(self._directory)),
         )
         self._handlers.append(handler)
@@ -419,6 +421,22 @@ class _HostedPlugin(ServerPlugin):
         if request.method == "send_message":
             # The hub cannot wait for an agent that may be offline.
             request.payload.configuration.return_immediately = True
+
+
+def directory_placeholder_card(hub_url: str) -> AgentCard:
+    """The SDK handler needs a card; callers get each agent's own card from the directory instead."""
+    return AgentCard(
+        name="hosted agent",
+        description="An agent hosted by this hub",
+        version="1.0.0",
+        supported_interfaces=[
+            AgentInterface(url=f"{hub_url}/agents", protocol_binding="JSONRPC", protocol_version="1.0")
+        ],
+        capabilities=AgentCapabilities(streaming=True),
+        default_input_modes=["text/plain"],
+        default_output_modes=["text/plain"],
+        skills=[AgentSkill(id="chat", name="Chat", description="Takes tasks as text", tags=["chat"])],
+    )
 
 
 class HostedExecutor(AgentExecutor):
