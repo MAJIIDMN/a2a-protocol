@@ -1,6 +1,7 @@
 """OAuth 2.0 client credentials with private_key_jwt, token issuing and checking, and Agent Card
 signing."""
 
+from a2a_protocol.auth import scopes
 from a2a_protocol.auth.cards import CardVerificationError, sign_card, verify_card
 from a2a_protocol.auth.client import BearerAuth, TokenSource, client_assertion
 from a2a_protocol.auth.http import AgentUser, BearerAuthMiddleware, token_route
@@ -40,6 +41,7 @@ __all__ = [
     "TokenSource",
     "TokenVerifier",
     "client_assertion",
+    "scopes",
     "sign_card",
     "stream_until_expiry",
     "token_route",
