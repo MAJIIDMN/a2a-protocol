@@ -1,6 +1,6 @@
 # a2a-protocol extension specifications
 
-Status: **draft, awaiting owner approval**.
+Status: **v1, approved 2026-12-20; may change until v0.1.0 ships**.
 
 These documents define the extensions that `a2a-protocol` adds to
 [A2A v1.0.1](https://a2a-protocol.org/latest/specification/). The core protocol is not changed:

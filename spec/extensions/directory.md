@@ -2,7 +2,7 @@
 
 - **URI:** `https://a2a.majiidmn.tech/ext/directory/v1`
 - **Kind:** method + data
-- **Status:** draft, awaiting owner approval
+- **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
 ## Purpose
 
