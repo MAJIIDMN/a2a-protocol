@@ -110,6 +110,7 @@ async def env(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[E
     hub = create_hub(engine, config)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=hub.app), base_url=BASE) as http:
         yield Env(hub, http)
+    await hub.inbox.aclose()  # ASGITransport runs no lifespan, so end the hosted executors here
     if request.param == "postgres":
         # The SDK creates its tasks table outside our migrations; drop it so other tests see a clean schema.
         async with engine.begin() as conn:

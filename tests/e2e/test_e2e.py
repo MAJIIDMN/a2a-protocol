@@ -93,6 +93,9 @@ async def live(tmp_path: Path, request: pytest.FixtureRequest) -> AsyncIterator[
             await client._http.aclose()
         server.should_exit = True
     await engine.dispose()
+    # shortcut: lets SDK and aiosqlite cleanup tasks finish before the shared test loop closes;
+    # without it the loop can hang cancelling them. Drop when a2a-sdk tasks honour cancellation.
+    await anyio.sleep(0.5)
 
 
 async def wait_state(client: HubClient, to: str, task_id: str, state: str, timeout: float = 15) -> dict:  # type: ignore[type-arg]
