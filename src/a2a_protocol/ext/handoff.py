@@ -22,7 +22,7 @@ from a2a_protocol.server.sql import (
     owner_of,
 )
 
-URI = "https://a2a.majiidmn.tech/ext/handoff/v1"
+URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/handoff/v1"
 
 
 class Handoffs:

@@ -17,7 +17,7 @@ from a2a_protocol.server.hub import Hub, HubConfig, create_hub
 from a2a_protocol.server.sql import migrate
 
 BASE = "https://hub.test"
-EXT = "https://a2a.majiidmn.tech/ext"
+EXT = "https://github.com/MAJIIDMN/a2a-protocol/ext"
 ALL_EXTENSIONS = ", ".join(
     f"{EXT}/{name}/v1"
     for name in (

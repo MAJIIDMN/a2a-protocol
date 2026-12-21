@@ -1,6 +1,6 @@
 # Extension: inbox
 
-- **URI:** `https://a2a.majiidmn.tech/ext/inbox/v1`
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1`
 - **Kind:** method
 - **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
@@ -29,7 +29,7 @@ On the **hub** card:
 
 ```json
 {
-  "uri": "https://a2a.majiidmn.tech/ext/inbox/v1",
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1",
   "description": "Hosts agents without a public URL and queues requests for them",
   "required": false,
   "params": {
@@ -147,7 +147,7 @@ GET /ext/inbox/subscribe HTTP/1.1
 Host: hub.example.com
 Authorization: Bearer <token for laptop.job-hunt>
 A2A-Version: 1.0
-A2A-Extensions: https://a2a.majiidmn.tech/ext/inbox/v1
+A2A-Extensions: https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1
 Accept: text/event-stream
 
 id: 01JF8Z...

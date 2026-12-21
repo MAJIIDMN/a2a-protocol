@@ -19,7 +19,7 @@ from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.sql import approvals, audit, context_participants
 
-URI = "https://a2a.majiidmn.tech/ext/approval/v1"
+URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/approval/v1"
 
 
 class Approvals:

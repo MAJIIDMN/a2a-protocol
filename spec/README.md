@@ -9,14 +9,14 @@ everything here follows the rules in the A2A
 
 | Extension | URI | Kind | Document |
 |---|---|---|---|
-| inbox | `https://a2a.majiidmn.tech/ext/inbox/v1` | method | [inbox.md](extensions/inbox.md) |
-| directory | `https://a2a.majiidmn.tech/ext/directory/v1` | method + data | [directory.md](extensions/directory.md) |
-| approval | `https://a2a.majiidmn.tech/ext/approval/v1` | profile + method | [approval.md](extensions/approval.md) |
-| context-snapshot | `https://a2a.majiidmn.tech/ext/context-snapshot/v1` | profile + method | [context-snapshot.md](extensions/context-snapshot.md) |
-| presence | `https://a2a.majiidmn.tech/ext/presence/v1` | method + data | [presence.md](extensions/presence.md) |
-| handoff | `https://a2a.majiidmn.tech/ext/handoff/v1` | profile + method | [handoff.md](extensions/handoff.md) |
-| artifact-store | `https://a2a.majiidmn.tech/ext/artifact-store/v1` | method | [artifact-store.md](extensions/artifact-store.md) |
-| groups | `https://a2a.majiidmn.tech/ext/groups/v1` | method | [groups.md](extensions/groups.md) |
+| inbox | `https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1` | method | [inbox.md](extensions/inbox.md) |
+| directory | `https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1` | method + data | [directory.md](extensions/directory.md) |
+| approval | `https://github.com/MAJIIDMN/a2a-protocol/ext/approval/v1` | profile + method | [approval.md](extensions/approval.md) |
+| context-snapshot | `https://github.com/MAJIIDMN/a2a-protocol/ext/context-snapshot/v1` | profile + method | [context-snapshot.md](extensions/context-snapshot.md) |
+| presence | `https://github.com/MAJIIDMN/a2a-protocol/ext/presence/v1` | method + data | [presence.md](extensions/presence.md) |
+| handoff | `https://github.com/MAJIIDMN/a2a-protocol/ext/handoff/v1` | profile + method | [handoff.md](extensions/handoff.md) |
+| artifact-store | `https://github.com/MAJIIDMN/a2a-protocol/ext/artifact-store/v1` | method | [artifact-store.md](extensions/artifact-store.md) |
+| groups | `https://github.com/MAJIIDMN/a2a-protocol/ext/groups/v1` | method | [groups.md](extensions/groups.md) |
 
 Phase 2 (not specified yet): `schedule`, `budget`.
 

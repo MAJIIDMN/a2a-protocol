@@ -1,6 +1,6 @@
 # Extension: groups
 
-- **URI:** `https://a2a.majiidmn.tech/ext/groups/v1`
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/groups/v1`
 - **Kind:** method
 - **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
@@ -16,7 +16,7 @@ On the hub card:
 
 ```json
 {
-  "uri": "https://a2a.majiidmn.tech/ext/groups/v1",
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/groups/v1",
   "description": "Named groups of agents and fan-out messaging",
   "required": false,
   "params": { "maxFanOut": 50 }

@@ -16,7 +16,7 @@ from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.sql import add_participants, context_participants, snapshots
 
-URI = "https://a2a.majiidmn.tech/ext/context-snapshot/v1"
+URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/context-snapshot/v1"
 MEDIA_TYPE = "application/vnd.a2a.context-snapshot+markdown"
 REASONS = frozenset({"session-end", "handoff", "manual", "import"})
 SECRET_PATTERNS = [

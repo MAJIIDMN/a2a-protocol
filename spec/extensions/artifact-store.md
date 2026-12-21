@@ -1,6 +1,6 @@
 # Extension: artifact-store
 
-- **URI:** `https://a2a.majiidmn.tech/ext/artifact-store/v1`
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/artifact-store/v1`
 - **Kind:** method
 - **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
@@ -15,7 +15,7 @@ On the hub card:
 
 ```json
 {
-  "uri": "https://a2a.majiidmn.tech/ext/artifact-store/v1",
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/artifact-store/v1",
   "description": "Upload large files and reference them from messages",
   "required": false,
   "params": { "maxFileBytes": 52428800, "uploadUrlTtlSeconds": 600, "downloadUrlTtlSeconds": 900 }

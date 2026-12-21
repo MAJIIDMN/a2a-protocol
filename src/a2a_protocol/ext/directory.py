@@ -20,8 +20,8 @@ from a2a_protocol.auth.scopes import ADMIN, DIRECTORY_READ
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.sql import agents, aliases, clients, group_members
 
-URI = "https://a2a.majiidmn.tech/ext/directory/v1"
-INBOX_URI = "https://a2a.majiidmn.tech/ext/inbox/v1"
+URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1"
+INBOX_URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1"
 MAX_PAGE = 100
 
 

@@ -14,7 +14,7 @@ from a2a_protocol.ext.directory import Directory, rfc3339
 from a2a_protocol.ext.router import SELF, Caller, Event, Extension, ExtError, Method
 from a2a_protocol.server.sql import presence
 
-URI = "https://a2a.majiidmn.tech/ext/presence/v1"
+URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/presence/v1"
 STATUSES = frozenset({"online", "busy", "away"})
 
 

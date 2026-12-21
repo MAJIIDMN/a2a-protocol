@@ -3,4 +3,4 @@
 __version__ = "0.1.1"
 
 A2A_PROTOCOL_VERSION = "1.0"
-EXTENSION_BASE_URI = "https://a2a.majiidmn.tech/ext"
+EXTENSION_BASE_URI = "https://github.com/MAJIIDMN/a2a-protocol/ext"

@@ -1,6 +1,6 @@
 # Extension: directory
 
-- **URI:** `https://a2a.majiidmn.tech/ext/directory/v1`
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1`
 - **Kind:** method + data
 - **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
@@ -15,7 +15,7 @@ On the hub card:
 
 ```json
 {
-  "uri": "https://a2a.majiidmn.tech/ext/directory/v1",
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1",
   "description": "Private directory of agents reachable through this hub",
   "required": false,
   "params": { "maxPageSize": 100 }

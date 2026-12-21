@@ -24,7 +24,7 @@ from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.app import FILES_PREFIX, MAX_FILE_BYTES
 from a2a_protocol.server.sql import add_participants, context_participants, files, is_participant
 
-URI = "https://a2a.majiidmn.tech/ext/artifact-store/v1"
+URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/artifact-store/v1"
 BLOCKED_MEDIA_TYPES = frozenset(
     {
         "application/x-msdownload",

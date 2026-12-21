@@ -16,7 +16,7 @@ from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.sql import group_members, group_sends, groups
 
-URI = "https://a2a.majiidmn.tech/ext/groups/v1"
+URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/groups/v1"
 
 
 def _not_found() -> ExtError:

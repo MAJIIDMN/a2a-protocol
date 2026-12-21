@@ -1,6 +1,6 @@
 # Extension: approval
 
-- **URI:** `https://a2a.majiidmn.tech/ext/approval/v1`
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/approval/v1`
 - **Kind:** profile + method
 - **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
@@ -17,7 +17,7 @@ On any agent that may request approval:
 
 ```json
 {
-  "uri": "https://a2a.majiidmn.tech/ext/approval/v1",
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/approval/v1",
   "description": "Pauses risky tasks until an authorized human approves",
   "required": false,
   "params": { "defaultExpirySeconds": 86400 }

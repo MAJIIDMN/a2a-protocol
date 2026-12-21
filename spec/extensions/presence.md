@@ -1,6 +1,6 @@
 # Extension: presence
 
-- **URI:** `https://a2a.majiidmn.tech/ext/presence/v1`
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/presence/v1`
 - **Kind:** method + data
 - **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
@@ -15,7 +15,7 @@ On the hub card:
 
 ```json
 {
-  "uri": "https://a2a.majiidmn.tech/ext/presence/v1",
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/presence/v1",
   "description": "Online status of agents reachable through this hub",
   "required": false,
   "params": { "heartbeatSeconds": 60, "offlineAfterMissed": 2 }

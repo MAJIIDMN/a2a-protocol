@@ -48,7 +48,7 @@ from a2a_protocol.ext.router import SELF, Caller, Event, Extension, ExtError, Me
 from a2a_protocol.server.scopes import InsufficientScopeError, ScopePlugin
 from a2a_protocol.server.sql import add_participants, claim_context, inbox_items, owner_of
 
-URI = "https://a2a.majiidmn.tech/ext/inbox/v1"
+URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1"
 KINDS = frozenset({"message", "cancel", "event"})
 HOSTED_PATH = "/agents/{agent_id}"
 # The SDK runs one execute per message, so the executor stops when the agent waits for input too.

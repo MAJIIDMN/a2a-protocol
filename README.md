@@ -21,7 +21,7 @@ POST /ext/directory/list HTTP/1.1
 Host: hub.example.com
 Authorization: Bearer ACCESS_TOKEN
 A2A-Version: 1.0
-A2A-Extensions: https://a2a.majiidmn.tech/ext/directory/v1
+A2A-Extensions: https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1
 Content-Type: application/json
 
 {"group": "vps"}

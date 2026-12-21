@@ -1,6 +1,6 @@
 # Extension: handoff
 
-- **URI:** `https://a2a.majiidmn.tech/ext/handoff/v1`
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/handoff/v1`
 - **Kind:** profile + method
 - **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
@@ -14,7 +14,7 @@ closes. After the handoff, new tasks in that context go to the new owner.
 
 ```json
 {
-  "uri": "https://a2a.majiidmn.tech/ext/handoff/v1",
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/handoff/v1",
   "description": "Transfer ownership of a contextId with a summary and snapshot",
   "required": false,
   "params": { "offerExpirySeconds": 86400 }

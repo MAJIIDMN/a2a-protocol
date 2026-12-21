@@ -1,6 +1,6 @@
 # Extension: context-snapshot
 
-- **URI:** `https://a2a.majiidmn.tech/ext/context-snapshot/v1`
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/context-snapshot/v1`
 - **Kind:** profile + method
 - **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
 
@@ -18,7 +18,7 @@ Project rules that should live with the code (build commands, conventions) belon
 
 ```json
 {
-  "uri": "https://a2a.majiidmn.tech/ext/context-snapshot/v1",
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/context-snapshot/v1",
   "description": "Versioned working-state snapshots per contextId",
   "required": false,
   "params": { "maxSnapshotBytes": 262144, "historyLimit": 50 }
