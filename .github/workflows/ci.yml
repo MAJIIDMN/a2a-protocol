@@ -50,6 +50,12 @@ jobs:
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync mypy
       - run: uv run --no-sync pytest
+      - name: the client installs without the server extra
+        run: |
+          uv venv /tmp/client
+          uv pip install --python /tmp/client .
+          /tmp/client/bin/a2a --help > /dev/null
+          /tmp/client/bin/python -I -c "import importlib.util as u; assert u.find_spec('sqlalchemy') is None"
 
   conformance:
     runs-on: ubuntu-latest

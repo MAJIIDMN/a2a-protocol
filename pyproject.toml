@@ -1,6 +1,6 @@
 [project]
-name = "a2a-protocol"
-version = "0.3.0"
+name = "a2a-hub-protocol"
+version = "0.4.0"
 description = "Lets AI agents on different machines message and delegate to each other over A2A, using the official a2a-sdk."
 readme = "README.md"
 license = "MIT"
@@ -14,23 +14,26 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Framework :: AsyncIO",
 ]
+# The base install is the client side: CLI, MCP bridge and worker. Run a hub with the server extra.
 dependencies = [
-    "a2a-sdk[http-server,signing,sql]>=1.4.1,<1.5",
+    "a2a-sdk[signing]>=1.4.1,<1.5",
     "cryptography>=43",
     "pyjwt>=2.10",
     "starlette>=0.46",
     "anyio>=4.6",
     "httpx>=0.28",
-    "alembic>=1.14",
     "mcp>=2.4,<3",
     "pyyaml>=6",
 ]
 
 [project.optional-dependencies]
-postgresql = ["a2a-sdk[postgresql]>=1.4.1,<1.5"]
+server = ["a2a-sdk[http-server,sql]>=1.4.1,<1.5", "alembic>=1.14", "uvicorn>=0.34"]
+postgresql = ["a2a-hub-protocol[server]", "a2a-sdk[postgresql]>=1.4.1,<1.5"]
 
 [project.urls]
 Repository = "https://github.com/MAJIIDMN/a2a-protocol"
+Issues = "https://github.com/MAJIIDMN/a2a-protocol/issues"
+Changelog = "https://github.com/MAJIIDMN/a2a-protocol/releases"
 
 [dependency-groups]
 dev = [
@@ -39,12 +42,14 @@ dev = [
     "ruff>=0.17.8",
     "mypy>=2.5",
     "pre-commit>=4.0",
-    "uvicorn>=0.34",
     "types-pyyaml>=6.0.12.20261220",
 ]
 
 [project.scripts]
 a2a = "a2a_protocol.cli:main"
+a2a-hub = "a2a_protocol.cli:hub_main"
+# Named like the package, so `uvx a2a-hub-protocol` starts the MCP bridge.
+a2a-hub-protocol = "a2a_protocol.mcp:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
