@@ -238,10 +238,13 @@ async def test_hook_speaks_only_when_something_new_waits(
         return capsys.readouterr().out
 
     quiet = await hook()
+    start = await anyio.to_thread.run_sync(main, ["--config", str(config), "hook", "--event", "SessionStart"])
+    started = capsys.readouterr().out
     await a.send("vps.b", "review my PR")
     first, repeat = await hook(), await hook()
 
-    assert quiet == "" and repeat == ""
+    assert quiet == "" and repeat == "" and start == 0
+    assert started.startswith(f"A2A hub: current session {live.session}.")
     assert "inbox items wait (tester/e2e: 1)" in first
 
 
