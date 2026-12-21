@@ -31,7 +31,7 @@ session. The target cannot tell it from a task the creator sent by hand, except 
 - A schedule has `at` (first run), `intervalSeconds` (repeat), or both. With only
   `intervalSeconds`, the first run is one interval after creation. With only `at`, it runs once.
 - The hub fires due schedules from its sweep loop, so a run can be late by up to the sweep period
-  (60 seconds by default). Runs missed while the hub was down are skipped, not replayed: the next
+  (30 seconds by default). Runs missed while the hub was down are skipped, not replayed: the next
   run is the first interval point after now.
 - A device has at most `maxActivePerDevice` active schedules.
 

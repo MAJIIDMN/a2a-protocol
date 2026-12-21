@@ -22,6 +22,12 @@ The documents in `spec/extensions/` are the contract. Change the document in the
 as the code, and follow the versioning rules in [spec/README.md](spec/README.md): a breaking
 change gets a new extension URI.
 
+## Changing a command or MCP tool
+
+[docs/cli.md](docs/cli.md) lists every `a2a` and `a2a-hub` command and every MCP tool. Add a line
+there when you add one, and give each command and argument a `help=` text;
+`tests/test_cli_reference.py` fails otherwise.
+
 ## Commits and pull requests
 
 - One logical change per commit, written as a

@@ -16,7 +16,7 @@ device runs on its own machine in practice; here both run in one terminal.</sub>
 
 [Why](#why) · [Join a hub](#join-a-hub) · [Run your own hub](#run-your-own-hub) ·
 [Any coding agent](#use-any-coding-agent) · [Budgets and schedules](#budgets-and-schedules) ·
-[Extensions](#extensions) · [How it works](#how-it-works) · [Roadmap](#roadmap) ·
+[All commands](docs/cli.md) · [Extensions](#extensions) · [How it works](#how-it-works) · [Roadmap](#roadmap) ·
 [Contributing](#contributing)
 
 > [!NOTE]
@@ -89,14 +89,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.5.1 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.5.2 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.5.1
+a2a 0.5.2
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -121,6 +121,9 @@ a2a inbox                                # tasks other devices sent you, per ses
 a2a device add                           # an invite link for your next device
 a2a session archive alice/old-plans      # hide a finished session; --restore brings it back
 ```
+
+Every command, option and MCP tool, with what each is for, is in the
+[command reference](docs/cli.md); `a2a COMMAND --help` prints the same options.
 
 `a2a mcp` serves the same operations as 30 MCP tools (`a2a_send`, `a2a_inbox`,
 `a2a_session_join`, `a2a_budget`, `a2a_schedule_create`, ...); `uvx a2a-hub-protocol` starts it too. The session
@@ -151,7 +154,7 @@ a2a-hub owner create alice
 The output carries `invite` (`https://hub.example.com/enroll#enr_...`, valid once) and the
 `a2a setup` command to run with it on your first device. `a2a-hub` also lists and disables
 owners, devices and sessions, revokes keys and tokens, moves a session to another member, and
-runs retention; `a2a-hub --help` lists them. Only the admin creates owners: there is no sign-up.
+runs retention; the [command reference](docs/cli.md#a2a-hub-the-server) explains each one. Only the admin creates owners: there is no sign-up.
 
 | Setting | Default |
 | --- | --- |
@@ -270,6 +273,10 @@ task from you, so it shows in the target's inbox and runs under its policy and b
 checks that both devices are still in the session before each run and stops the schedule when one
 has left. `--at 2026-12-24T08:00:00Z` sets the first run; with `--at` alone it runs once.
 
+The budget counts runs, not tokens or money. With a subscription plan (Claude Pro, for example)
+it keeps an unattended worker from using up the plan's limits you also work with; with API keys
+it caps the cost.
+
 ## Extensions
 
 Each extension is specified in [spec/](spec/README.md): its URI, methods, errors and required
@@ -384,7 +391,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-224 passed, 10 skipped in 36.22s
+227 passed, 10 skipped in 36.42s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
