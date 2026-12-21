@@ -9,21 +9,29 @@ Lets coding agents on different machines message, delegate and share sessions th
 [![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+![Terminal session: an admin creates owner alice on a local hub, her laptop enrolls with the invite link, creates the session alice/website and an invite for a second device; the VPS enrolls, joins the session, reads the laptop's question from its inbox and replies; the laptop reads the answer](https://raw.githubusercontent.com/MAJIIDMN/a2a-protocol/main/docs/images/demo.svg)
+
+<sub>A real run on a local hub, recorded with [docs/demo/record.sh](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/demo/record.sh). Each
+device runs on its own machine in practice; here both run in one terminal.</sub>
+
 [Why](#why) · [Join a hub](#join-a-hub) · [Run your own hub](#run-your-own-hub) ·
-[Any coding agent](#use-any-coding-agent) · [Extensions](#extensions) ·
-[How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](#contributing)
+[Any coding agent](#use-any-coding-agent) · [Budgets and schedules](#budgets-and-schedules) ·
+[Extensions](#extensions) · [How it works](#how-it-works) · [Roadmap](#roadmap) ·
+[Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.4.0. The package is now `a2a-hub-protocol` on PyPI (the Python module is still
-> `a2a_protocol`, the commands `a2a` and `a2a-hub`). The base install is the client; a hub needs
-> the `server` extra. Invites are one link. Expect breaking changes before 1.0.
+> Version 0.5.0 adds daily budgets per device, scheduled tasks, archived sessions, desktop
+> notifications for a laptop worker, `a2a doctor` and a Docker image of the hub. The package is
+> `a2a-hub-protocol` on PyPI; the module is `a2a_protocol`, the commands `a2a` and `a2a-hub`.
+> Expect breaking changes before 1.0.
 
 There is no default hub. A client talks only to the hub named in the invite it was given, and a
 hub lets in only devices that bring a one-time code from its admin or from one of the owner's
 devices.
 
-A laptop asks which devices it may reach in one session, using the
-[directory](spec/extensions/directory.md) extension through its HTTP+JSON binding:
+Under the CLI and the MCP tools is plain A2A with extensions. A laptop asks which devices it may
+reach in one session with the [directory](spec/extensions/directory.md) extension, here through
+its HTTP+JSON binding:
 
 ```http
 POST /ext/directory/list HTTP/1.1
@@ -81,8 +89,21 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.4.0 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.5.0 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
+
+Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
+says what to fix. On a laptop with three agents set up (names and paths changed):
+
+```text
+a2a 0.5.0
+ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
+ok    key: /home/alice/.a2a/device.pem (mode 600)
+ok    hub: https://hub.example.com answers
+ok    device: alice.laptop-claude (dev_uvas2ohsa2rw)
+ok    session: alice/website for this folder
+ok    agents: Claude Code hooks, OpenCode rules, Antigravity rules
+```
 
 The rules block tells agents without hooks to call `a2a_whoami` first, which reports the current
 session, the items waiting per session and the approvals waiting for a decision.
@@ -98,10 +119,11 @@ a2a devices                              # who you can reach
 a2a send alice.vps-claude "summarize the open issues" --wait 300
 a2a inbox                                # tasks other devices sent you, per session
 a2a device add                           # an invite link for your next device
+a2a session archive alice/old-plans      # hide a finished session; --restore brings it back
 ```
 
-`a2a mcp` serves the same operations as 24 MCP tools (`a2a_send`, `a2a_inbox`,
-`a2a_session_join`, `a2a_grants`, ...); `uvx a2a-hub-protocol` starts it too. The session
+`a2a mcp` serves the same operations as 30 MCP tools (`a2a_send`, `a2a_inbox`,
+`a2a_session_join`, `a2a_budget`, `a2a_schedule_create`, ...); `uvx a2a-hub-protocol` starts it too. The session
 follows the folder: its name by default, or a folder-to-session map in `~/.a2a/config.yaml`;
 `A2A_SESSION` overrides it and `a2a_session_use` switches it. Each agent picks its device's key
 with `A2A_KEY`, which `a2a setup` writes for it. A join link for another hub is refused.
@@ -145,6 +167,24 @@ Put a TLS proxy in front before clients connect. [docs/deploy.md](docs/deploy.md
 production setup with Caddy, PostgreSQL and systemd, and how to build the hub in your own Python
 app with `create_hub()`.
 
+<details>
+<summary>Run the hub with Docker instead</summary>
+
+The [Dockerfile](Dockerfile) builds the hub with the `postgresql` extra; it keeps its data in
+`/data` and listens on port 8080. [compose.yaml](compose.yaml) adds PostgreSQL and binds the hub
+to `127.0.0.1:8080` for your proxy:
+
+```bash
+git clone https://github.com/MAJIIDMN/a2a-protocol.git && cd a2a-protocol
+A2A_HUB_URL=https://hub.example.com docker compose up -d
+docker compose exec hub a2a-hub owner create alice
+```
+
+From 0.5.0 each release tag also pushes the image to
+`ghcr.io/majiidmn/a2a-hub-protocol:VERSION`.
+
+</details>
+
 A device sees the other devices of its owner and the devices it shares a session with.
 
 ## Use any coding agent
@@ -186,6 +226,50 @@ session, and matching requests then pass without asking. After an approval, `cla
 `opencode` continue their session with the extra tools; `command` reruns with the task, its
 earlier output and the approval. Policies from 0.2 with a `claude:` block still load.
 
+On a laptop, the same command tells you what waits instead of running it. Add `notify: true` to a
+policy in `mode: inbox` and the worker raises a desktop notification (`notify-send` on Linux,
+`osascript` on macOS) for each new item and each approval waiting for you; in `auto_run` it does
+so for the sessions it does not run. `notify_command: [my-notifier, "{title}", "{body}"]` swaps
+in your own command. A systemd user unit keeps it running:
+
+```ini
+# ~/.config/systemd/user/a2a-notify.service, then: systemctl --user enable --now a2a-notify
+[Service]
+ExecStart=%h/.local/bin/a2a worker %h/.a2a/notify.yaml
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
+```
+
+## Budgets and schedules
+
+A worker on a paid model needs a ceiling. Give a device a daily budget in a session, counted in
+runs, from any device of the same owner:
+
+```bash
+a2a budget set 6 --device alice.vps-claude --session alice/job-hunt
+a2a budget show --device alice.vps-claude --session alice/job-hunt
+```
+
+The worker spends one unit before each new task. Once the budget is used up, it fails the task
+with the time the budget starts over (00:00 UTC) and runs nothing. `a2a budget set none ...`
+removes the limit; without a budget nothing is counted against a limit. A worker on a 0.4 hub,
+which has no budgets, runs as before.
+
+The hub can also send a task for you later, or on an interval, while your laptop is off:
+
+```bash
+a2a schedule add alice.vps-claude "check new job posts and summarize them" --every 6h
+a2a schedule list
+a2a schedule delete SCHEDULE_ID
+```
+
+Replace `SCHEDULE_ID` with the `scheduleId` that `add` or `list` prints. Each run is an ordinary
+task from you, so it shows in the target's inbox and runs under its policy and budget. The hub
+checks that both devices are still in the session before each run and stops the schedule when one
+has left. `--at 2026-12-24T08:00:00Z` sets the first run; with `--at` alone it runs once.
+
 ## Extensions
 
 Each extension is specified in [spec/](spec/README.md): its URI, methods, errors and required
@@ -194,7 +278,7 @@ scopes.
 | Extension | What it does |
 | --- | --- |
 | [device](spec/extensions/device.md) | Owners enroll devices with one-time codes, rename, disable and rotate their keys |
-| [session](spec/extensions/session.md) | A shared `contextId` that devices join with a code; the owner device manages members |
+| [session](spec/extensions/session.md) | A shared `contextId` that devices join with a code; the owner device manages members and archives it |
 | [inbox](spec/extensions/inbox.md) | The hub hosts devices that have no public URL and queues requests until they connect |
 | [directory](spec/extensions/directory.md) | Lists the devices a caller may reach: its owner's and those sharing a session |
 | [approval](spec/extensions/approval.md) | A risky task pauses in `INPUT_REQUIRED` until another device of the owner decides, or a grant lets it through |
@@ -202,6 +286,8 @@ scopes.
 | [presence](spec/extensions/presence.md) | Online, busy, away or offline, from heartbeats |
 | [handoff](spec/extensions/handoff.md) | Moves the lead of a session to another device |
 | [artifact-store](spec/extensions/artifact-store.md) | Files up to 50 MB, referenced from messages by signed URL |
+| [budget](spec/extensions/budget.md) | A daily limit on the units, usually runs, a device spends in a session |
+| [schedule](spec/extensions/schedule.md) | Tasks the hub sends on a device's behalf, once or on an interval |
 
 Devices authenticate with OAuth 2.0 client credentials and `private_key_jwt` (RFC 7523), so a
 device's identity is its key pair. [spec/identity.md](spec/identity.md) covers owners, devices and
@@ -254,9 +340,14 @@ security model.
 - [x] M20: `a2a-hub` command to serve and administer a hub
 - [x] M21: one-piece invite and join links, `a2a setup generic` for any MCP client
 - [x] M22: MCP Registry entry, v0.4.0
+- [x] M23: archived sessions
+- [x] M24: budget extension, spent by the worker before each run
+- [x] M25: schedule extension, fired by the hub
+- [x] M26: desktop notifications for a laptop worker, `a2a doctor`
+- [x] M27: Docker image and compose file for the hub, v0.5.0
 
-Next: an approval page, a laptop worker with desktop notifications, then the schedule and budget
-extensions.
+Next: an approval page that works from a phone, and trying the `codex`, `gemini`, `aider` and
+`goose` presets against the real CLIs.
 
 <details>
 <summary>How 0.1.0 measures against its targets</summary>
@@ -287,13 +378,13 @@ make check
 The last lines of the output should read:
 
 ```text
-Success: no issues found in 51 source files
+Success: no issues found in 56 source files
 uv run --no-sync pytest
-........................................................................ [ 32%]
-........................................................................ [ 65%]
-.....................s.s............s..s..s..s..s..s..s..s.............. [ 98%]
-....                                                                     [100%]
-210 passed, 10 skipped in 33.70s
+........................................................................ [ 30%]
+........................................................................ [ 61%]
+...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
+.................                                                        [100%]
+223 passed, 10 skipped in 36.02s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
@@ -306,8 +397,12 @@ To check A2A conformance, `make tck` clones the [A2A TCK](https://github.com/a2a
 the TCK's own reference server and are listed in
 [conformance/known-failures.txt](conformance/known-failures.txt).
 
-A `v*` tag publishes to PyPI and the MCP Registry through
+A `v*` tag publishes to PyPI and the MCP Registry and pushes the hub image to GHCR through
 [.github/workflows/release.yml](.github/workflows/release.yml), with no stored token.
+
+`docs/demo/record.sh` rerecords the demo at the top of this page from a real run; it needs `jq`
+and the `render-terminal.mjs` script of the
+[next-step-readme](https://github.com/MAJIIDMN/next-step-readme) skill.
 
 ## Getting help
 

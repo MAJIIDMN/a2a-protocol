@@ -105,6 +105,15 @@ Upgrade with `uv pip install --upgrade` in the venv, then restart; `serve` appli
 on start. Dump the database daily (`pg_dump a2a | gzip`), and keep the dumps and the two secret
 files off the server.
 
+## With Docker
+
+The repository's `Dockerfile` and `compose.yaml` run the same hub in containers: the hub with the
+`postgresql` extra as user 10001, data in the `hub-data` volume (`/data`), PostgreSQL 17 in
+`db-data`, and the hub bound to `127.0.0.1:8080` so only the proxy on the host reaches it. Steps
+5 and 6 stay the same; run admin commands with `docker compose exec hub a2a-hub ...`. The compose
+file sets `A2A_TRUSTED_PROXIES: "*"`, which is safe only while the port stays bound to
+`127.0.0.1`. Back up with `docker compose exec db pg_dump -U a2a a2a | gzip`.
+
 ## Build the hub in your own app
 
 `create_hub()` builds the same hub, with every extension, from a SQLAlchemy engine:

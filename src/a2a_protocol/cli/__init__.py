@@ -408,7 +408,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--session")
     s.set_defaults(run=rpc("budget/Get", device="device", session="session"))
     s = bud.add_parser("set", help="set a device's daily limit in units (runs); 'none' removes it")
-    s.add_argument("units", type=lambda v: None if v == "none" else int(v))
+    s.add_argument("units", type=lambda v: None if v == "none" else int(v), help="units per day, or none")
     s.add_argument("--device")
     s.add_argument("--session")
     s.set_defaults(run=_budget_set)
