@@ -89,14 +89,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.5.0 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.5.1 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.5.0
+a2a 0.5.1
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -384,7 +384,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-223 passed, 10 skipped in 36.02s
+224 passed, 10 skipped in 36.22s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
