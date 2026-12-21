@@ -54,7 +54,7 @@ def upload_route(upload_dir: Path) -> Route:
     return Route("/files/{file_id}", put, methods=["PUT"])
 
 
-def build_hub(tmp_path: Path, extensions: Sequence[Extension] = ()) -> Hub:
+def build_hub(tmp_path: Path, extensions: Sequence[Extension] = (), **options: Any) -> Hub:
     hub_key = AgentKey.generate(kid="hub-2026-12")
     clients = InMemoryClientRegistry()
     revocations = InMemoryRevocationList()
@@ -89,6 +89,7 @@ def build_hub(tmp_path: Path, extensions: Sequence[Extension] = ()) -> Hub:
         extra_routes=[upload_route(tmp_path)],
         max_file_bytes=MAX_FILE_BYTES,
         extensions=extensions,
+        **options,
     )
     return Hub(app, hub_key, clients, tmp_path)
 

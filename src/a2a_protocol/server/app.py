@@ -30,7 +30,7 @@ from a2a_protocol.auth import (
 )
 from a2a_protocol.ext.router import Extension, ExtensionRouter
 from a2a_protocol.server.access_log import AccessLogMiddleware
-from a2a_protocol.server.limits import BodyLimitMiddleware
+from a2a_protocol.server.limits import BodyLimitMiddleware, RateLimitMiddleware
 from a2a_protocol.server.scopes import ScopePlugin
 
 CARD_PATH = "/.well-known/agent-card.json"
@@ -88,8 +88,11 @@ def create_hub_app(
     max_file_bytes: int = MAX_FILE_BYTES,
     lifespan: Callable[[Starlette], AbstractAsyncContextManager[None]] | None = None,
     jwks: Sequence[dict[str, Any]] = (),
+    rate_per_minute: int = 0,
+    rate_burst: int = 60,
 ) -> Starlette:
-    """Routes under FILES_PREFIX get `max_file_bytes`; every other body is capped at `max_body_bytes`."""
+    """Routes under FILES_PREFIX get `max_file_bytes`; every other body is capped at `max_body_bytes`.
+    `rate_per_minute` above 0 limits each agent, or each client address before it has a token."""
     declared = AgentCard()
     declared.CopyFrom(card)
     declared.capabilities.extensions.extend(ext.declaration() for ext in extensions)
@@ -117,6 +120,7 @@ def create_hub_app(
         *create_rest_routes(handler, context_builder=ContextBuilder(), path_prefix=REST_PREFIX),
     ]
     app = Starlette(routes=routes, lifespan=lifespan)
+    app.add_middleware(RateLimitMiddleware, per_minute=rate_per_minute, burst=rate_burst)  # inside auth
     app.add_middleware(
         BearerAuthMiddleware,
         verifier=verifier,

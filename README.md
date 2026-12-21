@@ -108,6 +108,8 @@ uvicorn.run(create_hub(engine, config).app, host="127.0.0.1", port=8080)
 
 Register agents with `hub.clients.register(agent_id, [public_jwk], scopes)` and put them in
 groups with `hub.directory.set_groups(...)`; agents see only the agents they share a group with.
+Set `rate_per_minute` in `HubConfig` to limit each agent's requests (off by default); callers over
+the limit get HTTP 429 with `Retry-After`.
 
 ### Connect an agent
 
@@ -181,7 +183,7 @@ security model.
 - [x] M7: client, worker, Claude Code handler
 - [x] M8: MCP bridge, CLI, end-to-end suite, v0.1.0
 
-Next: rate limits per agent, a laptop worker with desktop notifications, and an approval page.
+Next: a laptop worker with desktop notifications, and an approval page.
 
 <details>
 <summary>How 0.1.0 measures against its targets</summary>

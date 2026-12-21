@@ -56,6 +56,9 @@ class HubConfig:
     retention_days: int = 90
     sweep_seconds: float = 30
     token_ttl: int = 900
+    rate_per_minute: int = 0
+    """Requests per minute per agent (or per client address before a token); 0 turns it off."""
+    rate_burst: int = 60
     extra_keys: list[dict[str, object]] = field(default_factory=list)
     """Previous public signing keys still accepted while tokens they signed live out."""
 
@@ -197,6 +200,8 @@ def create_hub(
         max_file_bytes=config.max_file_bytes,
         lifespan=lifespan,
         jwks=config.extra_keys,
+        rate_per_minute=config.rate_per_minute,
+        rate_burst=config.rate_burst,
     )
     hub = Hub(
         app,
