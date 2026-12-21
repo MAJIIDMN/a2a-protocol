@@ -6,10 +6,9 @@ TASKS_SEND: Final = "tasks:send"
 TASKS_READ: Final = "tasks:read"
 DIRECTORY_READ: Final = "directory:read"
 ARTIFACTS_WRITE: Final = "artifacts:write"
-APPROVE: Final = "approve"
 ADMIN: Final = "admin"
 
-STANDARD_SCOPES: Final = frozenset({TASKS_SEND, TASKS_READ, DIRECTORY_READ, ARTIFACTS_WRITE, APPROVE, ADMIN})
+STANDARD_SCOPES: Final = frozenset({TASKS_SEND, TASKS_READ, DIRECTORY_READ, ARTIFACTS_WRITE, ADMIN})
 
 
 def agent_scope(agent_id: str) -> str:

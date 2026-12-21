@@ -155,7 +155,7 @@ def create_hub(
         max_file_bytes=config.max_file_bytes,
         retention_days=config.retention_days,
     )
-    approvals = Approvals(engine, inbox)
+    approvals = Approvals(engine, inbox, directory, sessions)
     snapshots = Snapshots(engine, inbox)
     handoffs = Handoffs(engine, directory, inbox, snapshots, sessions)
 

@@ -39,7 +39,7 @@ class Live:
 
     async def client(self, agent_id: str, scopes: set[str] | None = None) -> HubClient:
         key = AgentKey.generate(kid=agent_id)
-        granted = scopes if scopes is not None else STANDARD_SCOPES - {"admin", "approve"}
+        granted = scopes if scopes is not None else STANDARD_SCOPES - {"admin"}
         await self.device(agent_id, key, granted)
         await self.join(agent_id)
         client = HubClient(

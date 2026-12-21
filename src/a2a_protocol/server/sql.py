@@ -189,6 +189,23 @@ approvals = sa.Table(
     sa.Column("expires_at", sa.Double, nullable=False),
 )
 
+grants = sa.Table(
+    "grants",
+    metadata,
+    sa.Column("grant_id", sa.String(16), primary_key=True),
+    sa.Column("session_id", sa.String(16), sa.ForeignKey("sessions.session_id"), nullable=False),
+    sa.Column("agent_id", sa.String(200), nullable=False, index=True),
+    sa.Column("action", sa.String(200), nullable=False),
+    sa.Column("owner_id", sa.String(16), nullable=False, index=True),
+    sa.Column("granted_by", sa.String(200), nullable=False),
+    sa.Column("granted_at", sa.Double, nullable=False),
+    sa.Column("expires_at", sa.Double, nullable=True),
+    sa.Column("uses", sa.Integer, nullable=False, default=0),
+    sa.Column("last_used_at", sa.Double, nullable=True),
+    sa.Column("revoked_by", sa.String(200), nullable=True),
+    sa.Column("revoked_at", sa.Double, nullable=True),
+)
+
 audit_log = sa.Table(
     "audit_log",
     metadata,

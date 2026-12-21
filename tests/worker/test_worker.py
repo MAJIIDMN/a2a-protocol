@@ -68,7 +68,7 @@ async def test_failure_marks_the_task_failed(env: Env, tmp_path: Path) -> None:
 
 async def test_risky_action_waits_for_a_verified_approval(env: Env, tmp_path: Path) -> None:
     sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
-    owner = await env.agent("laptop.owner", scopes={"approve", "tasks:read", "tasks:send"})
+    owner = await env.agent("laptop.owner", scopes={"tasks:read", "tasks:send"})
     worker = await make_worker(env, me, tmp_path)
     client = HubClient("https://hub.test", sender.key, env.http)
     task = await client.send("vps.w", "commit and push", context_id=await env.session(sender, "vps.w"))

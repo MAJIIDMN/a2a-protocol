@@ -28,7 +28,7 @@ async def get_task(env: Env, sender: Agent, to: str, task_id: str, state: str | 
 
 
 async def ask_approval(env: Env) -> tuple[Agent, Agent, Agent, dict]:  # type: ignore[type-arg]
-    owner = await env.agent("laptop.owner", scopes={"tasks:send", "tasks:read", "approve", "directory:read"})
+    owner = await env.agent("laptop.owner", scopes={"tasks:send", "tasks:read", "directory:read"})
     sender, worker = await env.agent("laptop.s"), await env.agent("vps.w")
     task = (await env.send(sender, "vps.w", "push it"))["result"]["task"]
     status = {
@@ -62,7 +62,8 @@ async def test_approve_delivers_the_decision_to_the_worker_and_is_audited(env: E
     items = (await env.call(worker, "inbox/Poll", {}))["items"]
 
     assert [r["requestId"] for r in listed["requests"]] == ["r1"]
-    assert listed["requests"][0]["approvers"] == ["owner"]
+    assert "approvers" not in listed["requests"][0]
+    assert listed["requests"][0]["requestedByName"] == "tester.vps.w"
     assert again.value.code == 4141
     decision = items[-1]["message"]["metadata"]["approval"]
     assert decision["decision"] == "approve" and decision["decidedBy"] == "laptop.owner"
@@ -74,11 +75,11 @@ async def test_approve_delivers_the_decision_to_the_worker_and_is_audited(env: E
 async def test_reject_ends_the_task_and_workers_cannot_decide(env: Env) -> None:
     owner, sender, worker, task = await ask_approval(env)
 
-    with pytest.raises(RpcError) as no_scope:
+    with pytest.raises(RpcError) as own_request:
         await env.call(worker, "approval/Decide", {"requestId": "r1", "decision": "approve"})
     await env.call(owner, "approval/Decide", {"requestId": "r1", "decision": "reject", "note": "not now"})
 
-    assert no_scope.value.code == 4142
+    assert own_request.value.code == 4142
     done = await get_task(env, sender, "vps.w", task["id"], "TASK_STATE_REJECTED")
     assert done["status"]["message"]["parts"][0]["text"] == "not now"
 
@@ -191,3 +192,81 @@ async def test_handoff_moves_the_lead_and_routes_new_tasks(env: Env) -> None:
     assert info["lead"] == "vps.a" and await env.hub.sessions.is_member(ctx, "vps.a")
     assert "result" in routed
     assert [i["message"]["parts"][0]["text"] for i in vps_items] == ["continue"]
+
+
+async def raise_request(env: Env, worker: Agent, task: dict, request_id: str) -> None:  # type: ignore[type-arg]
+    approval = {"requestId": request_id, "action": "git.push", "summary": "push"}
+    status = {
+        "state": "TASK_STATE_INPUT_REQUIRED",
+        "message": {"messageId": request_id, "role": "ROLE_AGENT", "parts": [{"text": "push"}]},
+    }
+    status["message"]["metadata"] = {"approval": approval}
+    await env.call(worker, "inbox/Update", {"taskId": task["id"], "status": status})
+
+
+async def test_another_owner_cannot_see_or_decide_my_requests(env: Env) -> None:
+    _, _, _, task = await ask_approval(env)
+    stranger = await env.agent("budi", owner="budi")
+    await env.hub.sessions.add_member(task["contextId"], "budi")
+
+    seen = await env.call(stranger, "approval/List", {"state": "pending"})
+    with pytest.raises(RpcError) as e:
+        await env.call(stranger, "approval/Decide", {"requestId": "r1", "decision": "approve"})
+
+    assert seen["requests"] == [] and e.value.code == 4142
+
+
+async def test_a_grant_approves_matching_requests_until_revoked(env: Env) -> None:
+    owner, sender, worker, task = await ask_approval(env)
+    session = task["contextId"]
+    await env.hub.sessions.add_member(session, "laptop.owner")
+
+    with pytest.raises(RpcError) as self_grant:
+        await env.call(
+            worker, "approval/Grant", {"session": session, "device": "vps.w", "action": "git.push"}
+        )
+    grant = await env.call(
+        owner, "approval/Grant", {"session": session, "device": "vps.w", "action": "git.push"}
+    )
+    again = await env.call(
+        owner,
+        "approval/Grant",
+        {"session": session, "device": "vps.w", "action": "git.push", "expiresInSeconds": 60},
+    )
+    second = (await env.send(sender, "vps.w", "push again", contextId=session))["result"]["task"]
+    await raise_request(env, worker, second, "r2")
+    decided = (await env.call(owner, "approval/List", {"state": "decided"}))["requests"]
+    await env.call(owner, "approval/RevokeGrant", {"grantId": grant["grantId"]})
+    third = (await env.send(sender, "vps.w", "and again", contextId=session))["result"]["task"]
+    await raise_request(env, worker, third, "r3")
+    pending = (await env.call(owner, "approval/List", {"state": "pending"}))["requests"]
+    recap = await env.call(owner, "approval/Grants", {"history": True})
+
+    assert self_grant.value.code == 4143
+    assert grant["state"] == "active" and grant["deviceName"] == "tester.vps.w" and grant["expiresAt"] is None
+    assert again["grantId"] == grant["grantId"] and again["expiresSoon"] is True
+    assert [(r["requestId"], r["decision"]["decidedBy"]) for r in decided] == [("r2", grant["grantId"])]
+    assert sorted(r["requestId"] for r in pending) == ["r1", "r3"]
+    assert recap["grants"][0]["state"] == "revoked" and recap["grants"][0]["uses"] == 1
+    assert [h["event"] for h in recap["history"]] == ["created", "used", "revoked"]
+
+
+async def test_repeated_human_approvals_suggest_a_grant(env: Env) -> None:
+    owner, sender, worker, task = await ask_approval(env)
+    env.hub.approvals.suggest_grant_after = 2
+    await env.call(owner, "approval/Decide", {"requestId": "r1", "decision": "approve"})
+    second = (await env.send(sender, "vps.w", "push again", contextId=task["contextId"]))["result"]["task"]
+    await raise_request(env, worker, second, "r2")
+    await env.call(owner, "approval/Decide", {"requestId": "r2", "decision": "approve"})
+
+    listed = await env.call(owner, "approval/List", {})
+
+    assert listed["suggestions"] == [
+        {
+            "sessionId": task["contextId"],
+            "deviceId": "vps.w",
+            "deviceName": "tester.vps.w",
+            "action": "git.push",
+            "approvedCount": 2,
+        }
+    ]
