@@ -85,8 +85,17 @@ extension. The HTTP binding maps them to the status shown in each document and r
 | 4280-4299 | session |
 
 Shared errors that every extension can return: core `-32001`-style A2A errors where they apply,
-HTTP 401 / 403 for authentication and authorization failures (JSON-RPC `4001` unauthenticated,
-`4003` forbidden), and `4010` for an ambiguous short name (see [identity.md](identity.md#errors)).
+`4003` when an authenticated device may not do something, and `4010` for an ambiguous short name
+(see [identity.md](identity.md#errors)).
+
+A request without a valid access token never reaches the JSON-RPC layer. A2A leaves
+authentication to HTTP, so the hub answers as an OAuth 2.0 resource server
+([RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3)): HTTP 401 with
+`WWW-Authenticate: Bearer error="invalid_token"` and the body
+`{"error": "invalid_token", "error_description": "..."}`. Clients renew the token once on 401 and
+give up if it repeats. A valid token that lacks the method's scope reaches the method and gets
+`4003` (HTTP 403 over REST). JSON-RPC `4001` is used only where a binding cannot carry the HTTP
+status.
 
 A hub MAY limit how many requests each device makes. A request over the limit gets HTTP 429
 with a `Retry-After` header in seconds and the body `{"error": "rate_limited"}`, before the
