@@ -76,6 +76,10 @@ Shared errors that every extension can return: core `-32001`-style A2A errors wh
 and HTTP 401 / 403 for authentication and authorization failures (JSON-RPC `4001`
 unauthenticated, `4003` forbidden).
 
+A hub MAY limit how many requests each agent makes. A request over the limit gets HTTP 429
+with a `Retry-After` header in seconds and the body `{"error": "rate_limited"}`, before the
+request reaches any extension. Clients SHOULD wait that long before retrying.
+
 ### Identity and authorization
 
 - The caller is always the agent in the access token `sub` claim (see the auth section of
