@@ -122,10 +122,13 @@ async def test_inbox_mode_does_not_run_tasks(env: Env, tmp_path: Path) -> None:
 
     async with anyio.create_task_group() as tg:
         tg.start_soon(worker.run, stop)
-        await anyio.sleep(0.3)
+        with anyio.fail_after(5):  # wait for the first heartbeat instead of a fixed sleep
+            while (seen := await env.call(me, "presence/Get", {"devices": ["vps.w"]}))["presence"][0][
+                "status"
+            ] == "offline":
+                await anyio.sleep(0.05)
         stop.set()
 
-    seen = await env.call(me, "presence/Get", {"devices": ["vps.w"]})
     assert seen["presence"][0]["status"] == "away" and seen["presence"][0]["autoRun"] is False
 
 
