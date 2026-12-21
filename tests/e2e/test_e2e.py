@@ -73,7 +73,7 @@ class Live:
                 approvals={"git.push": ["Bash(git push:*)"]},
                 **policy,  # type: ignore[arg-type]
             ),
-            claude=ClaudeCode(binary=FAKE, workdir=self.tmp, timeout_seconds=10),
+            runner=ClaudeCode(binary=FAKE, workdir=self.tmp, timeout_seconds=10),
             state_file=self.tmp / f"{client.agent_id}.json",
             heartbeat_seconds=0.5,
         )

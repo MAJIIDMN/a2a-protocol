@@ -1,4 +1,4 @@
-"""Unattended worker for one device: takes inbox items, runs Claude Code under a policy, reports back.
+"""Unattended worker for one device: takes inbox items, runs a coding agent under a policy, reports back.
 
 Concurrency is one task at a time. A sender cannot switch a worker to auto-run; only its policy file can,
 and only for the sessions it lists. Items in other sessions stay in the inbox for a person.
@@ -20,7 +20,10 @@ import anyio
 import yaml
 
 from a2a_protocol.client import ClientConfig, HubClient, HubError
-from a2a_protocol.worker.claude import ClaudeCode, RunResult
+from a2a_protocol.worker.claude import ClaudeCode
+from a2a_protocol.worker.command import PRESETS, Command
+from a2a_protocol.worker.opencode import OpenCode
+from a2a_protocol.worker.process import Runner, RunResult
 
 logger = logging.getLogger(__name__)
 
@@ -35,9 +38,11 @@ class Policy:
     mode: str = "inbox"
     sessions: list[str] = field(default_factory=list)
     """Sessions (names or IDs) whose tasks run without a person; empty means none."""
-    allowed_tools: list[str] = field(default_factory=lambda: list(DEFAULT_TOOLS))
-    approvals: dict[str, list[str]] = field(default_factory=dict)
-    """Action name, for example git.push, to the extra tools a run gets once that action is approved."""
+    approvals: dict[str, Any] = field(default_factory=dict)
+    """Action name, for example git.push, to the extra tools a run gets once that action is approved, in
+    the runner's own format."""
+    unrestricted: bool = False
+    """Lets a runner that cannot limit tools auto-run anyway."""
 
     @property
     def auto_run(self) -> bool:
@@ -48,27 +53,37 @@ class Policy:
 class WorkerConfig:
     client: ClientConfig
     policy: Policy
-    claude: ClaudeCode
+    runner: Runner
     state_file: Path
     heartbeat_seconds: float = 60
 
     @classmethod
     def load(cls, path: Path) -> WorkerConfig:
         data = yaml.safe_load(path.read_text())
-        claude = data.get("claude", {})
+        # v0.2 policies have a `claude:` block with `allowed_tools`; it is the claude runner.
+        spec = dict(data.get("runner") or {"type": "claude", **data.get("claude", {})})
+        if "allowed_tools" in spec:
+            spec.setdefault("tools", spec.pop("allowed_tools"))
         policy = Policy(
             mode=str(data.get("mode", "inbox")),
             sessions=[str(s) for s in data.get("sessions") or []],
-            allowed_tools=list(claude.get("allowed_tools", DEFAULT_TOOLS)),
             approvals={
-                str(k): [str(t) for t in (v if isinstance(v, list) else [v])]
-                for k, v in data.get("approvals", {}).items()
+                str(k): [v] if isinstance(v, str) else v for k, v in data.get("approvals", {}).items()
             },
+            unrestricted=bool(spec.get("unrestricted", False)),
         )
         if policy.mode not in ("inbox", "auto_run"):
             raise ValueError("mode must be inbox or auto_run")
         if policy.auto_run and not policy.sessions:
             raise ValueError("auto_run needs the sessions it may run")
+        runner = build_runner(spec, Path(str(data.get("workdir", "."))).expanduser())
+        if policy.auto_run and not runner.enforces_tools:
+            if not policy.unrestricted:
+                raise ValueError(
+                    f"runner {spec.get('type')} cannot limit the agent's tools; "
+                    "set runner.unrestricted: true to auto-run it anyway"
+                )
+            logger.warning("runner %s auto-runs without tool limits (runner.unrestricted)", spec.get("type"))
         agent_id = str(data["device_id"])
         return cls(
             client=ClientConfig(
@@ -77,16 +92,37 @@ class WorkerConfig:
                 key_file=Path(str(data.get("key_file", "~/.a2a/device.pem"))).expanduser(),
             ),
             policy=policy,
-            claude=ClaudeCode(
-                binary=str(claude.get("binary", "claude")),
-                workdir=Path(str(data.get("workdir", "."))).expanduser(),
-                allowed_tools=policy.allowed_tools,
-                model=claude.get("model"),
-                timeout_seconds=float(claude.get("timeout_seconds", 1800)),
-            ),
+            runner=runner,
             state_file=Path(str(data.get("state_file", f"~/.a2a/state/{agent_id}.json"))).expanduser(),
             heartbeat_seconds=float(data.get("heartbeat_seconds", 60)),
         )
+
+
+def build_runner(spec: dict[str, Any], workdir: Path) -> Runner:
+    """A runner from a policy's `runner:` block."""
+    kind = str(spec.get("type", "claude"))
+    common: dict[str, Any] = {
+        "workdir": workdir,
+        "model": spec.get("model"),
+        "timeout_seconds": float(spec.get("timeout_seconds", 1800)),
+    }
+    if kind == "claude":
+        tools = spec.get("tools", DEFAULT_TOOLS)
+        return ClaudeCode(binary=str(spec.get("binary", "claude")), allowed_tools=list(tools), **common)
+    if kind == "opencode":
+        return OpenCode(
+            binary=str(spec.get("binary", "opencode")), permission=dict(spec.get("tools") or {}), **common
+        )
+    if kind == "command":
+        preset = PRESETS.get(str(spec.get("preset", "")), {})
+        if spec.get("preset") and not preset:
+            raise ValueError(f"unknown preset {spec['preset']}; known: {', '.join(sorted(PRESETS))}")
+        command = spec.get("command") or preset.get("command")
+        if not command:
+            raise ValueError("runner type command needs `command` or `preset`")
+        model_args = spec.get("model_args", preset.get("model_args", []))
+        return Command(command=[str(a) for a in command], model_args=[str(a) for a in model_args], **common)
+    raise ValueError(f"unknown runner type {kind}; use claude, opencode or command")
 
 
 def instructions(agent_id: str, policy: Policy) -> str:
@@ -178,7 +214,8 @@ class Worker:
         decision = message.get("metadata", {}).get("approval")
         text = "\n".join(p["text"] for p in message.get("parts", []) if "text" in p)
         files = [p["url"] for p in message.get("parts", []) if "url" in p]
-        extra: list[str] = []
+        runner = self.config.runner
+        extra: Any = ()
         if decision is not None:
             # Anyone who can message this agent could fake the metadata, so ask the hub what was decided.
             if not await self._approved(context_id, task_id, str(decision.get("requestId", ""))):
@@ -187,11 +224,17 @@ class Worker:
             action = self._sessions.get(f"{context_id}:action", "")
             extra = self.config.policy.approvals.get(action, [])
             prompt = f"A human approved {action}. Run it now, then finish the task and report the result."
+            if not runner.resumes:  # a fresh run needs the task and what it already did
+                task = self._sessions.get(f"{context_id}:prompt", "")
+                earlier = self._sessions.get(f"{context_id}:output", "")
+                prompt = f"{task}\n\nYour earlier output:\n{earlier}\n\n{prompt}"
         else:
             prompt = text + (
                 "\n\nAttached files (fetch with your hub token): " + ", ".join(files) if files else ""
             )
             prompt += instructions(self.agent_id, self.config.policy)
+            if not runner.resumes:
+                prompt = await self._with_snapshot(context_id, prompt)
         try:
             await self.client.update(task_id, status={"state": "TASK_STATE_WORKING"})
         except HubError as e:
@@ -203,7 +246,7 @@ class Worker:
         try:
             await self.heartbeat()
             with scope:
-                result = await self.config.claude.run(prompt, self._sessions.get(context_id), extra)
+                result = await runner.run(prompt, self._sessions.get(context_id), extra)
         finally:
             self._current = None
         if result is None:  # canceled; the hub already marked the task
@@ -211,7 +254,15 @@ class Worker:
         if result.session_id:
             self._sessions[context_id] = result.session_id
             self._save_state()
-        await self._report(task_id, context_id, result, approved=decision is not None)
+        await self._report(task_id, context_id, result, approved=decision is not None, prompt=prompt)
+
+    async def _with_snapshot(self, context_id: str, prompt: str) -> str:
+        try:
+            snap = await self.client.call("context/Latest", {"contextId": context_id})
+        except HubError:
+            return prompt  # no snapshot yet
+        notes = snap["parts"][0]["text"]
+        return f"Latest notes of this session:\n{notes}\n\n---\n\n{prompt}"
 
     async def _approved(self, context_id: str, task_id: str, request_id: str) -> bool:
         if not request_id or self._sessions.get(f"{context_id}:request") != request_id:
@@ -222,7 +273,9 @@ class Worker:
             for r in page["requests"]
         )
 
-    async def _report(self, task_id: str, context_id: str, result: RunResult, approved: bool) -> None:
+    async def _report(
+        self, task_id: str, context_id: str, result: RunResult, approved: bool, prompt: str = ""
+    ) -> None:
         match = APPROVAL_LINE.search(result.text)
         if match and not result.is_error and not approved:
             try:
@@ -234,6 +287,9 @@ class Worker:
                 request_id = uuid.uuid4().hex
                 self._sessions[f"{context_id}:action"] = action
                 self._sessions[f"{context_id}:request"] = request_id
+                if not self.config.runner.resumes:
+                    self._sessions[f"{context_id}:prompt"] = prompt
+                    self._sessions[f"{context_id}:output"] = result.text
                 self._save_state()
                 summary = str(ask.get("summary", action))[:500]
                 request = {
