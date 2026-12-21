@@ -66,17 +66,17 @@ make check
 The last lines of the output should read:
 
 ```text
-Success: no issues found in 41 source files
+Success: no issues found in 45 source files
 uv run --no-sync pytest
-........................................................................ [ 44%]
-.....................................................s.s......s..s..s..s [ 88%]
-..s..s..s..s.......                                                      [100%]
-153 passed, 10 skipped in 20.00s
+........................................................................ [ 38%]
+........................................................................ [ 76%]
+.........s..s..s..s..s..s..s..s..s..s........                            [100%]
+179 passed, 10 skipped in 50.00s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
 include them. `tests/e2e` starts a real hub with uvicorn and drives it with workers, the MCP
-bridge and the CLI hook, using a fake `claude` binary.
+bridge and the CLI (enroll, sessions, grants, hook), using a fake `claude` binary.
 
 To check A2A conformance, `make tck` clones the [A2A TCK](https://github.com/a2aproject/a2a-tck) into
 `.tck/` and runs its MUST tests against a local hub. 133 pass; the 4 that fail also fail against
@@ -196,7 +196,7 @@ security model.
 - [x] M11: sessions, membership checks in every extension, inbox claims
 - [x] M12: owner-based approvals and auto-approve grants
 - [x] M13: client, CLI, MCP, hook and worker on devices and sessions
-- [ ] M14: hub migration and v0.2.0
+- [x] M14: hub migration, live scenarios and v0.2.0
 
 Next: a laptop worker with desktop notifications, and an approval page.
 
