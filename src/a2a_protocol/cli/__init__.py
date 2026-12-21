@@ -571,7 +571,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:
         if getattr(args, "quiet", False):
             return 0  # a hook must never block the session
-        print(f"a2a: {e}", file=sys.stderr)
+        # httpx timeouts and resets carry no message; their class name is the useful part
+        message = str(e) or f"{type(e).__name__}, the hub did not answer in time; try again"
+        print(f"a2a: {message}", file=sys.stderr)
         return 1
     if result is not None:
         _print(result)

@@ -60,3 +60,19 @@ def test_intervals_read_as_seconds(value: str, seconds: int) -> None:
     from a2a_protocol.cli import seconds as parse
 
     assert parse(value) == seconds
+
+
+def test_a_network_error_without_a_message_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    from a2a_protocol import cli
+
+    def timeout(*_: object) -> None:
+        raise httpx.ReadTimeout("")
+
+    monkeypatch.setattr(cli.anyio, "run", timeout)
+    code = main(["--config", str(tmp_path / "c.yaml"), "devices"])
+
+    assert code == 1 and "ReadTimeout" in capsys.readouterr().err
