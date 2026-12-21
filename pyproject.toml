@@ -1,6 +1,6 @@
 [project]
 name = "a2a-protocol"
-version = "0.2.1"
+version = "0.3.0"
 description = "Lets AI agents on different machines message and delegate to each other over A2A, using the official a2a-sdk."
 readme = "README.md"
 license = "MIT"
