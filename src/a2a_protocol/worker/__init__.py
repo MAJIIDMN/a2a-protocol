@@ -22,6 +22,7 @@ import yaml
 from a2a_protocol.client import ClientConfig, HubClient, HubError
 from a2a_protocol.worker.claude import ClaudeCode
 from a2a_protocol.worker.command import PRESETS, Command
+from a2a_protocol.worker.notify import Notifier, default_command, desktop
 from a2a_protocol.worker.opencode import OpenCode
 from a2a_protocol.worker.process import Runner, RunResult
 
@@ -43,6 +44,10 @@ class Policy:
     the runner's own format."""
     unrestricted: bool = False
     """Lets a runner that cannot limit tools auto-run anyway."""
+    notify: bool = False
+    """Desktop notifications for items and approvals that wait for a person."""
+    notify_command: list[str] | None = None
+    """The notification command, with {title} and {body}; default notify-send or osascript."""
 
     @property
     def auto_run(self) -> bool:
@@ -71,6 +76,8 @@ class WorkerConfig:
                 str(k): [v] if isinstance(v, str) else v for k, v in data.get("approvals", {}).items()
             },
             unrestricted=bool(spec.get("unrestricted", False)),
+            notify=bool(data.get("notify", False)),
+            notify_command=[str(a) for a in data["notify_command"]] if data.get("notify_command") else None,
         )
         if policy.mode not in ("inbox", "auto_run"):
             raise ValueError("mode must be inbox or auto_run")
@@ -172,6 +179,13 @@ class Worker:
         stop = stop or anyio.Event()
         async with anyio.create_task_group() as tg:
             tg.start_soon(self._heartbeats, stop)
+            if self.config.policy.notify:
+                policy = self.config.policy
+                skip = (
+                    {await self.client.session_id(s) for s in policy.sessions} if policy.auto_run else set()
+                )
+                send = desktop(policy.notify_command or default_command())
+                tg.start_soon(Notifier(self.client, send, skip).run, stop)
             if self.config.policy.auto_run:
                 tg.start_soon(self._read_inbox, stop)
                 tg.start_soon(self._work, stop)
@@ -240,6 +254,8 @@ class Worker:
         except HubError as e:
             logger.warning("task %s not workable: %s", task_id, e)
             return
+        if decision is None and not await self._spend(task_id, context_id):
+            return
         scope = anyio.CancelScope()
         self._current = (task_id, scope)
         result: RunResult | None = None
@@ -255,6 +271,20 @@ class Worker:
             self._sessions[context_id] = result.session_id
             self._save_state()
         await self._report(task_id, context_id, result, approved=decision is not None, prompt=prompt)
+
+    async def _spend(self, task_id: str, context_id: str) -> bool:
+        """One unit of the device's budget for a run; False, with the task failed, when it is used up."""
+        try:
+            await self.client.call("budget/Spend", {"session": context_id})
+        except HubError as e:
+            if e.code != 4300:
+                return True  # no budget extension on this hub, or a hiccup: budgets are advisory then
+            resets = (e.data or {}).get("resetsAt", "tomorrow")
+            text = f"This device's budget for the session is used up for today; it resets at {resets}."
+            message = {"messageId": uuid.uuid4().hex, "role": "ROLE_AGENT", "parts": [{"text": text}]}
+            await self.client.update(task_id, status={"state": "TASK_STATE_FAILED", "message": message})
+            return False
+        return True
 
     async def _with_snapshot(self, context_id: str, prompt: str) -> str:
         try:

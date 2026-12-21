@@ -9,6 +9,7 @@ from a2a_protocol.client import HubClient
 from a2a_protocol.worker import Policy, Worker, WorkerConfig
 from a2a_protocol.worker.claude import ClaudeCode
 from a2a_protocol.worker.command import Command
+from a2a_protocol.worker.notify import Notifier, desktop
 from a2a_protocol.worker.opencode import OpenCode
 from a2a_protocol.worker.process import Runner
 from tests.ext.conftest import Agent, Env
@@ -293,3 +294,48 @@ def test_command_runner_fills_placeholders_and_appends_model_args(tmp_path: Path
     )
 
     assert runner.argv("say {model}") == ["agent", "-p", "say {model}", "--cwd", str(tmp_path), "-m", "m1"]
+
+
+async def test_a_used_up_budget_fails_the_task_without_running_the_agent(env: Env, tmp_path: Path) -> None:
+    sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
+    worker = await make_worker(env, me, tmp_path)
+    client = HubClient("https://hub.test", sender.key, env.http)
+    session = await env.session(sender, "vps.w")
+    await env.call(me, "budget/Set", {"session": session, "unitsPerDay": 1})
+
+    first = await client.send("vps.w", "run tests", context_id=session)
+    await worker.handle(await next_item(env, me))
+    await wait_state(env, sender, "vps.w", first["id"], "TASK_STATE_COMPLETED")
+    second = await client.send("vps.w", "and again", context_id=session)
+    await worker.handle(await next_item(env, me))
+    refused = await wait_state(env, sender, "vps.w", second["id"], "TASK_STATE_FAILED")
+
+    assert "budget" in refused["status"]["message"]["parts"][0]["text"]
+    assert "artifacts" not in refused  # the agent never ran
+
+
+async def test_notifier_reports_new_items_and_approvals_once(env: Env) -> None:
+    sender, laptop = await env.agent("vps.s"), await env.agent("laptop.n")
+    session = await env.session(sender, "laptop.n")
+    client = HubClient("https://hub.test", laptop.key, env.http)
+    sent: list[tuple[str, str]] = []
+    notifier = Notifier(client, lambda title, body: sent.append((title, body)))
+
+    quiet = await notifier.check()
+    await HubClient("https://hub.test", sender.key, env.http).send(
+        "laptop.n", "look at this", context_id=session
+    )
+    first = await notifier.check()
+    again = await notifier.check()
+
+    assert quiet == [] and again == []
+    assert first == sent and len(first) == 1 and first[0][1] == "1 new item waiting for this device"
+
+
+def test_notification_command_gets_title_and_body(tmp_path: Path) -> None:
+    out = tmp_path / "out.txt"
+    send = desktop(["sh", "-c", f'printf "%s|%s" "$0" "$1" > {out}', "{title}", "{body}"])
+
+    send("A2A: alice/site", "2 new items")
+
+    assert out.read_text() == "A2A: alice/site|2 new items"
