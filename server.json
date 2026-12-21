@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.MAJIIDMN/a2a-hub-protocol",
+  "title": "A2A hub",
+  "description": "Lets coding agents on different machines message, delegate and share sessions through an A2A hub.",
+  "repository": { "url": "https://github.com/MAJIIDMN/a2a-protocol", "source": "github" },
+  "version": "0.4.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "a2a-hub-protocol",
+      "version": "0.4.0",
+      "runtimeHint": "uvx",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "A2A_KEY",
+          "description": "Device key file made by `a2a setup` or `a2a enroll` (default: the config's key)",
+          "isRequired": false
+        },
+        {
+          "name": "A2A_CONFIG",
+          "description": "Client config file (default: ~/.a2a/config.yaml)",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
