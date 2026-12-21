@@ -19,9 +19,18 @@ flowchart LR
     W -- "inbox/Subscribe (SSE)" --> H
 ```
 
-An agent without a public URL never receives a connection. It keeps an outbound stream open to
+A device without a public URL never receives a connection. It keeps an outbound stream open to
 the hub (`inbox/Subscribe`) and the hub delivers queued requests over it. Agents with a public URL
 can still talk to each other directly with plain A2A.
+
+## Owners, devices and sessions
+
+An **owner** is a person (`majiid`). A **device** is one machine or runtime of an owner, named
+`handle.label` (`majiid.laptop`) and identified by its key pair; it joins with a one-time
+enrollment code. A **session** is a shared A2A `contextId` named `handle/slug`
+(`majiid/job-hunt`). Devices of any owner join it with a code, and every message, snapshot,
+artifact and handoff belongs to one session. The device that created a session owns it: it
+rotates the code, revokes members, renames and transfers the session.
 
 ## Packages
 
@@ -30,10 +39,10 @@ can still talk to each other directly with plain A2A.
 | `auth` | Key handling, `private_key_jwt` client assertions, token cache with early renewal, a small OAuth 2.0 authorization server, request middleware, Agent Card signing and verification | `a2a-sdk[signing]` |
 | `ext` | One module per extension. Each exposes its `AgentExtension` declaration, server handlers and client helpers | `auth`, `server` storage |
 | `server` | App factory that mounts the SDK's JSON-RPC and REST routes, the extension routes, storage (SQLite or PostgreSQL through SQLAlchemy), authorization rules and size limits | `a2a-sdk[http-server,sql]` |
-| `client` | Hub client over httpx: tokens, extension calls, messages to hosted agents, a reconnecting inbox stream and verified card lookup | `auth` |
-| `worker` | Long-running loop that reads an agent's inbox and runs tasks through a handler, under a receiver-side policy | `client` |
+| `client` | Hub client over httpx: tokens, the folder's current session, extension calls, messages to hosted devices, a reconnecting inbox stream and verified card lookup | `auth` |
+| `worker` | Long-running loop that reads a device's inbox for the sessions its policy lists and runs tasks through a handler | `client` |
 | `mcp` | MCP server that turns A2A operations into tools for coding agents | `client` |
-| `cli` | The `a2a` command: keys, registration, send, inbox, snapshots | `client` |
+| `cli` | The `a2a` command: enrollment, devices, sessions, send, inbox, approvals, grants, snapshots | `client` |
 
 ## Design decisions
 
@@ -43,24 +52,28 @@ can still talk to each other directly with plain A2A.
   hub built with this library; it just cannot use the extensions.
 - **Build on `a2a-sdk`.** Transports, task handling and core types come from the official SDK,
   pinned to one minor version (`>=1.4.1,<1.5`) so an upstream change is a deliberate upgrade.
-- **Identity is a key pair.** An agent proves who it is with a signed client assertion
-  (RFC 7523), so the same agent id works from any machine that holds its private key. No shared
-  secrets travel over the network.
+- **Identity is a key pair.** A device proves who it is with a signed client assertion
+  (RFC 7523) whose key ID is the device ID. No shared secrets travel over the network, and an
+  enrollment code is used once and stored only as a hash.
 - **Short-lived access tokens with silent renewal.** Tokens live 15 minutes and the client renews
   them 60 seconds before expiry. Long sessions keep working; a leaked token is useful for a short
   time; revoking a key takes effect on the next request.
-- **The receiver decides what runs.** A worker only auto-runs tasks its own policy allows.
-  Anything else lands in the inbox, and risky actions wait for a human through the approval
-  extension, whoever sent them.
+- **The receiver decides what runs.** A worker only auto-runs tasks in the sessions its own
+  policy lists. Anything else lands in the inbox, and risky actions wait for another device of the
+  same owner through the approval extension, whoever sent them. Only the owner's explicit grant
+  lets an action through without asking.
 - **Session state is an artifact.** A context snapshot is a versioned artifact attached to a
-  `contextId`. Code stays in git and project rules stay in `AGENTS.md`; the library does not try
+  session. Code stays in git and project rules stay in `AGENTS.md`; the library does not try
   to be a shared memory.
 
 ## Security model
 
-- The caller is always the agent in the access token's `sub` claim. No method takes the caller's
+- The caller is always the device in the access token's `sub` claim. No method takes the caller's
   id as a parameter.
-- An agent sees tasks, inbox items, snapshots and artifacts only in contexts it takes part in.
+- A device sees snapshots, artifacts and inbox items only in sessions it is a member of, and only
+  the devices of its owner or of a shared session. A revoked member is cut off at once.
+- Only another device of the same owner can decide an approval; a device of another owner in the
+  same session cannot.
 - Revoked keys and token ids (`jti`) are rejected at once.
 - Agent Cards are signed, and clients verify the signature before trusting a card.
 - Request bodies are size-limited and validated against the SDK types.

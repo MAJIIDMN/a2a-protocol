@@ -10,10 +10,11 @@ Lets AI agents on different machines message and delegate to each other over A2A
 [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.1.0, the first release. All eight extensions, the client, the worker, the MCP bridge
-> and the `a2a` CLI work, and one private hub runs on them. Expect breaking changes before 1.0.
+> Version 0.2.0. Owners enroll devices with one-time codes, and devices work together inside
+> sessions that other owners can join with a code. 0.2 breaks 0.1 clients: agent IDs, groups and
+> the `approve` scope are gone. Expect more breaking changes before 1.0.
 
-A laptop agent asks which agents it may reach, using the
+A laptop asks which devices it may reach in one session, using the
 [directory](spec/extensions/directory.md) extension through its HTTP+JSON binding:
 
 ```http
@@ -24,11 +25,11 @@ A2A-Version: 1.0
 A2A-Extensions: https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1
 Content-Type: application/json
 
-{"group": "vps"}
+{"session": "majiid/job-hunt"}
 ```
 
-Over JSON-RPC the same call is the method `directory/List`. The reply lists each reachable agent
-with its signed Agent Card and presence. `ACCESS_TOKEN` is a 15-minute JWT the client gets and
+Over JSON-RPC the same call is the method `directory/List`. The reply lists each device in that
+session with its name (`budi.laptop`), signed Agent Card and presence. `ACCESS_TOKEN` is a 15-minute JWT the client gets and
 renews by itself.
 
 ## Why
@@ -106,29 +107,35 @@ config = HubConfig(
 uvicorn.run(create_hub(engine, config).app, host="127.0.0.1", port=8080)
 ```
 
-Register agents with `hub.clients.register(agent_id, [public_jwk], scopes)` and put them in
-groups with `hub.directory.set_groups(...)`; agents see only the agents they share a group with.
-Set `rate_per_minute` in `HubConfig` to limit each agent's requests (off by default); callers over
+Create an owner with `await hub.devices.create_owner("majiid")`. It returns the owner and a
+one-time enrollment code for the owner's first device; that device can issue codes for the next
+ones. A device sees the other devices of its owner and the devices it shares a session with.
+Set `rate_per_minute` in `HubConfig` to limit each device's requests (off by default); callers over
 the limit get HTTP 429 with `Retry-After`.
 
-### Connect an agent
+### Connect a device
 
 ```bash
-a2a keygen --agent laptop.notes          # prints the public JWK to register on the hub
-a2a init --hub https://hub.example.com --agent laptop.notes
-a2a agents                               # who you can reach
-a2a send vps.notes "summarize the open issues" --wait 300
-a2a inbox                                # tasks other agents sent you
+a2a enroll enr_CODE --name laptop --hub https://hub.example.com   # key in ~/.a2a/device.pem
+a2a session create job-hunt              # prints a join code for the other devices
+a2a session join join_CODE               # on another device, of yours or someone else's
+a2a session use majiid/job-hunt          # map this folder to the session
+a2a devices                              # who you can reach
+a2a send majiid.vps "summarize the open issues" --wait 300
+a2a inbox                                # tasks other devices sent you, per session
 ```
 
-`a2a mcp` serves the same operations to Claude Code as 14 MCP tools (`a2a_send`, `a2a_inbox`,
-`a2a_reply`, `a2a_snapshot_save`, ...), and `a2a hook` prints a line at session start when
-messages or approvals wait. One config file can map project folders to agent ids, so each repo's
-session acts as its own agent.
+`a2a mcp` serves the same operations to Claude Code as 24 MCP tools (`a2a_send`, `a2a_inbox`,
+`a2a_session_join`, `a2a_grants`, ...), and `a2a hook` prints a line at session start with the
+current session, the items waiting per session and pending approvals. The session follows the
+folder: its name by default, or a folder-to-session map in `~/.a2a/config.yaml`. A runtime with
+its own key, such as another IDE, sets `A2A_KEY`.
 
-`a2a worker policy.yaml` runs tasks for one agent unattended with `claude -p`, one at a time, using
-only the tools its policy allows. When a task needs more, the worker pauses it for approval and
-runs the extra step only after a human with the `approve` scope agrees.
+`a2a worker policy.yaml` runs tasks unattended with `claude -p`, one at a time, but only for the
+sessions its policy lists and only with the tools it allows. When a task needs more, the worker
+pauses it for approval. Another device of the same owner approves or rejects; a device of another
+owner never can. An owner can grant one device one action in one session, and matching requests
+then pass without asking.
 
 ## Extensions
 
@@ -137,17 +144,19 @@ scopes.
 
 | Extension | What it does |
 | --- | --- |
-| [inbox](spec/extensions/inbox.md) | The hub hosts agents that have no public URL and queues requests until they connect |
-| [directory](spec/extensions/directory.md) | Lists the agents a caller is allowed to reach |
-| [approval](spec/extensions/approval.md) | A risky task pauses in `INPUT_REQUIRED` until the owner approves or rejects it |
-| [context-snapshot](spec/extensions/context-snapshot.md) | Versioned working state for a `contextId`, so another agent can continue the session |
+| [device](spec/extensions/device.md) | Owners enroll devices with one-time codes, rename, disable and rotate their keys |
+| [session](spec/extensions/session.md) | A shared `contextId` that devices join with a code; the owner device manages members |
+| [inbox](spec/extensions/inbox.md) | The hub hosts devices that have no public URL and queues requests until they connect |
+| [directory](spec/extensions/directory.md) | Lists the devices a caller may reach: its owner's and those sharing a session |
+| [approval](spec/extensions/approval.md) | A risky task pauses in `INPUT_REQUIRED` until another device of the owner decides, or a grant lets it through |
+| [context-snapshot](spec/extensions/context-snapshot.md) | Versioned working state for a session, so another device can continue it |
 | [presence](spec/extensions/presence.md) | Online, busy, away or offline, from heartbeats |
-| [handoff](spec/extensions/handoff.md) | Moves ownership of a `contextId` to another agent |
+| [handoff](spec/extensions/handoff.md) | Moves the lead of a session to another device |
 | [artifact-store](spec/extensions/artifact-store.md) | Files up to 50 MB, referenced from messages by signed URL |
-| [groups](spec/extensions/groups.md) | Named groups of agents and fan-out sends |
 
-Agents authenticate with OAuth 2.0 client credentials and `private_key_jwt` (RFC 7523), so an
-agent's identity is its key pair and works from any machine that holds it.
+Devices authenticate with OAuth 2.0 client credentials and `private_key_jwt` (RFC 7523), so a
+device's identity is its key pair. [spec/identity.md](spec/identity.md) covers owners, devices and
+names.
 
 ## How it works
 
@@ -182,6 +191,12 @@ security model.
 - [x] M6: groups
 - [x] M7: client, worker, Claude Code handler
 - [x] M8: MCP bridge, CLI, end-to-end suite, v0.1.0
+- [x] M9: specifications for owners, devices, sessions and grants
+- [x] M10: owners, devices and enrollment
+- [x] M11: sessions, membership checks in every extension, inbox claims
+- [x] M12: owner-based approvals and auto-approve grants
+- [x] M13: client, CLI, MCP, hook and worker on devices and sessions
+- [ ] M14: hub migration and v0.2.0
 
 Next: a laptop worker with desktop notifications, and an approval page.
 
