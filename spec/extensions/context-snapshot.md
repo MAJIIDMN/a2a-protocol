@@ -72,8 +72,8 @@ Saves a new version.
 
 ### `context/Latest`
 
-- Request: `{ "contextId": "ID or session name" }` or `{ "title": "string" }` (latest snapshot
-  with that title in any session the caller is a member of)
+- Request: `{ "contextId": "ses_…" }` or `{ "title": "string" }` (latest snapshot with that title
+  in any session the caller is a member of)
 - Response: the snapshot `Artifact`, or error 4160.
 
 ### `context/History`

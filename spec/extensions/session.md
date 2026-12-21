@@ -88,8 +88,9 @@ This extension is a profile on the core `SendMessage` and `SendStreamingMessage`
 - The caller and the target device MUST both be members of that session.
 - A message without `contextId` fails with 4285. The hub never creates a session on its own; the
   error `data.hint` tells the caller to create or join one.
-- Every member can read every task of the session (`GetTask`, `ListTasks`, `SubscribeToTask`).
-  Only the sender and the target can cancel a task.
+- The sender reads and cancels its task with the core methods (`GetTask`, `SubscribeToTask`,
+  `CancelTask`); the target works on it through its inbox. Other members see the session's
+  snapshots and artifacts, not each other's tasks.
 
 Every other extension that takes a `contextId` checks membership of that session instead of the
 v0.1 participant rule. Each extension document says how.
@@ -189,6 +190,7 @@ The access recap of a session.
 ## Security
 
 - Scopes: `tasks:read` for `Get`, `List` and `Members`; `tasks:send` for the rest.
-- `session/Join` is rate-limited per device, so codes cannot be guessed by brute force.
+- Join codes carry 128 random bits, so guessing one is not practical; the hub's per-device rate
+  limit also applies to `session/Join`.
 - Owner-only methods check the caller's device ID against the owner device, never a name.
 - Every create, join, leave, revoke, rotate, rename and transfer goes to the audit log.
