@@ -1,0 +1,92 @@
+# Extension: device
+
+- **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/device/v1`
+- **Kind:** method
+- **Status:** draft for v0.2.0
+
+## Purpose
+
+Lets a device manage itself and the other devices of its owner: add a new device without SSH
+access to the hub, list, rename, disable, and rotate its key. IDs, names and enrollment are
+defined in [identity.md](../identity.md).
+
+## Declaration
+
+On the hub card:
+
+```json
+{
+  "uri": "https://github.com/MAJIIDMN/a2a-protocol/ext/device/v1",
+  "description": "Enroll and manage the devices of an owner",
+  "required": false,
+  "params": { "enrollmentCodeTtlSeconds": 86400 }
+}
+```
+
+## Data
+
+```json
+Device {
+  "deviceId": "dev_3pq8r6n2ck5d",
+  "deviceName": "majiid.laptop",
+  "ownerId": "own_7k2m9q4xw3ab",
+  "ownerHandle": "majiid",
+  "enrolledAt": "RFC 3339",
+  "enrolledBy": "dev_… | admin",
+  "disabled": false,
+  "keyIds": ["string"]
+}
+```
+
+## Methods
+
+All methods act on devices of the caller's own owner. A device of another owner gives the same
+"not found" error as one that does not exist.
+
+### `device/IssueEnrollmentCode`
+
+- Request: `{}`
+- Response: `{ "code": "enr_…", "expiresAt": "RFC 3339" }`
+- The code enrolls one new device for the caller's owner (see `POST /enroll` in
+  [identity.md](../identity.md#post-enroll)). The code appears only in this response.
+
+### `device/List`
+
+- Request: `{ "includeDisabled": false }`
+- Response: `{ "devices": [Device] }`
+
+### `device/Rename`
+
+- Request: `{ "device": "ID or name", "label": "string" }`
+- Response: the updated `Device`.
+
+### `device/Disable`
+
+- Request: `{ "device": "ID or name" }`
+- Response: the updated `Device`.
+- Effects: the device's keys are revoked and its live tokens refused at once. Sessions it owns
+  move to another device of the same owner (oldest enrolled first); with none left, the hub admin
+  controls them until it transfers them. Its session memberships end.
+- A device can disable itself. Disabling is final: re-enroll to come back.
+
+### `device/RotateKey`
+
+- Request: `{ "publicJwk": { public JWK }, "revokeOld": true }`
+- Response: the updated `Device`.
+- Acts on the caller only. With `revokeOld` the old key and its live tokens stop at once;
+  without it the old key keeps working until revoked with `a2a-admin key revoke`.
+
+## Errors
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| 4260 | 404 | Device not found or not visible |
+| 4261 | 409 | Label already used by another device of this owner |
+| 4262 | 400 | Label breaks the name rule, or the key is not a supported public key |
+
+## Security
+
+- Scope: `tasks:send` for every method.
+- Every method call goes to the audit log with the caller's device ID.
+- A leaked enrollment code enrolls one device for that owner; it expires in 24 hours. The owner
+  sees the new device in `device/List` and can disable it.
