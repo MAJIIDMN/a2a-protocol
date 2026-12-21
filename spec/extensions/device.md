@@ -73,8 +73,9 @@ All methods act on devices of the caller's own owner. A device of another owner 
 
 - Request: `{ "publicJwk": { public JWK }, "revokeOld": true }`
 - Response: the updated `Device`.
-- Acts on the caller only. With `revokeOld` the old key and its live tokens stop at once;
-  without it the old key keeps working until revoked with `a2a-admin key revoke`.
+- Acts on the caller only. The new key replaces the old one under the same key ID (the device
+  ID), so the old key gets no new tokens. With `revokeOld` (the default) tokens issued under the
+  old key stop at once; without it they run until they expire.
 
 ## Errors
 
