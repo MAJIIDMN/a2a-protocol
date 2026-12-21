@@ -17,6 +17,7 @@ import httpx
 import yaml
 
 from a2a_protocol.auth import AgentKey
+from a2a_protocol.cli import setup
 from a2a_protocol.client import DEFAULT_CONFIG, DEFAULT_KEY, ClientConfig, HubClient
 
 Command = Callable[[HubClient, argparse.Namespace], Awaitable[Any]]
@@ -217,15 +218,7 @@ def _rules(a: argparse.Namespace) -> None:
         print(RULES, end="")
         return
     path = Path(a.write).expanduser()
-    text = path.read_text() if path.exists() else ""
-    start, end = text.find("<!-- A2A_START -->"), text.find("<!-- A2A_END -->")
-    if start != -1 and end > start:
-        tail = text[end + len("<!-- A2A_END -->") :].removeprefix("\n")
-        text = text[:start] + RULES + tail
-    else:
-        text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + RULES
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    setup.write_rules(path, RULES)
     print(f"A2A rules written to {path}")
 
 
@@ -268,6 +261,17 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--hub", help="hub URL (needed the first time)")
     s.add_argument("--key", help=f"key file to create (default: $A2A_KEY or {DEFAULT_KEY})")
     s.set_defaults(local=lambda a: _print(anyio.run(_enroll, a)))
+
+    s = sub.add_parser("setup", help="connect a coding agent to the hub as its own device")
+    s.add_argument("harness", choices=setup.HARNESSES)
+    s.add_argument("--code", help="enrollment code, to enroll a new device for this agent")
+    s.add_argument("--name", help="device label when enrolling, for example laptop-opencode")
+    s.add_argument("--hub", help="hub URL (needed the first time)")
+    s.add_argument(
+        "--key", help="key file (default: the config's key for claude, ~/.a2a/<harness>.pem otherwise)"
+    )
+    s.add_argument("--dry-run", action="store_true", help="show what would change and change nothing")
+    s.set_defaults(local=lambda a: setup.setup(a, _enroll, RULES))
 
     s = sub.add_parser("rules", help="print the A2A rules block for an agent's rules file")
     s.add_argument("--write", metavar="FILE", help="add or update the block in FILE (between A2A markers)")
