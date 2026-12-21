@@ -1,7 +1,7 @@
 [project]
 name = "a2a-hub-protocol"
-version = "0.5.2"
-description = "Lets AI agents on different machines message and delegate to each other over A2A, using the official a2a-sdk."
+version = "0.5.3"
+description = "Lets coding agents on different machines message, delegate and share sessions through an A2A hub."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

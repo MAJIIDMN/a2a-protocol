@@ -6,8 +6,8 @@ Lets coding agents on different machines message, delegate and share sessions th
 
 [![CI](https://github.com/MAJIIDMN/a2a-protocol/actions/workflows/ci.yml/badge.svg)](https://github.com/MAJIIDMN/a2a-protocol/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/a2a-hub-protocol)](https://pypi.org/project/a2a-hub-protocol/)
-[![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://github.com/MAJIIDMN/a2a-protocol/blob/main/pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/MAJIIDMN/a2a-protocol/blob/main/LICENSE)
 
 ![Terminal session: an admin creates owner alice on a local hub, her laptop enrolls with the invite link, creates the session alice/website and an invite for a second device; the VPS enrolls, joins the session, reads the laptop's question from its inbox and replies; the laptop reads the answer](https://raw.githubusercontent.com/MAJIIDMN/a2a-protocol/main/docs/images/demo.svg)
 
@@ -16,7 +16,7 @@ device runs on its own machine in practice; here both run in one terminal.</sub>
 
 [Why](#why) · [Join a hub](#join-a-hub) · [Run your own hub](#run-your-own-hub) ·
 [Any coding agent](#use-any-coding-agent) · [Budgets and schedules](#budgets-and-schedules) ·
-[All commands](docs/cli.md) · [Extensions](#extensions) · [How it works](#how-it-works) · [Roadmap](#roadmap) ·
+[All commands](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/cli.md) · [Extensions](#extensions) · [How it works](#how-it-works) · [Roadmap](#roadmap) ·
 [Contributing](#contributing)
 
 > [!NOTE]
@@ -30,7 +30,7 @@ hub lets in only devices that bring a one-time code from its admin or from one o
 devices.
 
 Under the CLI and the MCP tools is plain A2A with extensions. A laptop asks which devices it may
-reach in one session with the [directory](spec/extensions/directory.md) extension, here through
+reach in one session with the [directory](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/directory.md) extension, here through
 its HTTP+JSON binding:
 
 ```http
@@ -89,14 +89,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.5.2 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.5.3 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.5.2
+a2a 0.5.3
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -123,7 +123,7 @@ a2a session archive alice/old-plans      # hide a finished session; --restore br
 ```
 
 Every command, option and MCP tool, with what each is for, is in the
-[command reference](docs/cli.md); `a2a COMMAND --help` prints the same options.
+[command reference](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/cli.md); `a2a COMMAND --help` prints the same options.
 
 `a2a mcp` serves the same operations as 30 MCP tools (`a2a_send`, `a2a_inbox`,
 `a2a_session_join`, `a2a_budget`, `a2a_schedule_create`, ...); `uvx a2a-hub-protocol` starts it too. The session
@@ -154,7 +154,7 @@ a2a-hub owner create alice
 The output carries `invite` (`https://hub.example.com/enroll#enr_...`, valid once) and the
 `a2a setup` command to run with it on your first device. `a2a-hub` also lists and disables
 owners, devices and sessions, revokes keys and tokens, moves a session to another member, and
-runs retention; the [command reference](docs/cli.md#a2a-hub-the-server) explains each one. Only the admin creates owners: there is no sign-up.
+runs retention; the [command reference](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/cli.md#a2a-hub-the-server) explains each one. Only the admin creates owners: there is no sign-up.
 
 | Setting | Default |
 | --- | --- |
@@ -166,15 +166,15 @@ runs retention; the [command reference](docs/cli.md#a2a-hub-the-server) explains
 | `A2A_RATE_PER_MINUTE`, `A2A_RATE_BURST` | `120`, `60` per device (0 turns it off); over the limit gets HTTP 429 with `Retry-After` |
 | `A2A_TRUSTED_PROXIES` | `127.0.0.1`: addresses whose `X-Forwarded-For` header the hub believes (comma-separated, or `*`) |
 
-Put a TLS proxy in front before clients connect. [docs/deploy.md](docs/deploy.md) has a
+Put a TLS proxy in front before clients connect. [docs/deploy.md](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/deploy.md) has a
 production setup with Caddy, PostgreSQL and systemd, and how to build the hub in your own Python
 app with `create_hub()`.
 
 <details>
 <summary>Run the hub with Docker instead</summary>
 
-The [Dockerfile](Dockerfile) builds the hub with the `postgresql` extra; it keeps its data in
-`/data` and listens on port 8080. [compose.yaml](compose.yaml) adds PostgreSQL and binds the hub
+The [Dockerfile](https://github.com/MAJIIDMN/a2a-protocol/blob/main/Dockerfile) builds the hub with the `postgresql` extra; it keeps its data in
+`/data` and listens on port 8080. [compose.yaml](https://github.com/MAJIIDMN/a2a-protocol/blob/main/compose.yaml) adds PostgreSQL and binds the hub
 to `127.0.0.1:8080` for your proxy:
 
 ```bash
@@ -279,25 +279,25 @@ it caps the cost.
 
 ## Extensions
 
-Each extension is specified in [spec/](spec/README.md): its URI, methods, errors and required
+Each extension is specified in [spec/](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/README.md): its URI, methods, errors and required
 scopes.
 
 | Extension | What it does |
 | --- | --- |
-| [device](spec/extensions/device.md) | Owners enroll devices with one-time codes, rename, disable and rotate their keys |
-| [session](spec/extensions/session.md) | A shared `contextId` that devices join with a code; the owner device manages members and archives it |
-| [inbox](spec/extensions/inbox.md) | The hub hosts devices that have no public URL and queues requests until they connect |
-| [directory](spec/extensions/directory.md) | Lists the devices a caller may reach: its owner's and those sharing a session |
-| [approval](spec/extensions/approval.md) | A risky task pauses in `INPUT_REQUIRED` until another device of the owner decides, or a grant lets it through |
-| [context-snapshot](spec/extensions/context-snapshot.md) | Versioned working state for a session, so another device can continue it |
-| [presence](spec/extensions/presence.md) | Online, busy, away or offline, from heartbeats |
-| [handoff](spec/extensions/handoff.md) | Moves the lead of a session to another device |
-| [artifact-store](spec/extensions/artifact-store.md) | Files up to 50 MB, referenced from messages by signed URL |
-| [budget](spec/extensions/budget.md) | A daily limit on the units, usually runs, a device spends in a session |
-| [schedule](spec/extensions/schedule.md) | Tasks the hub sends on a device's behalf, once or on an interval |
+| [device](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/device.md) | Owners enroll devices with one-time codes, rename, disable and rotate their keys |
+| [session](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/session.md) | A shared `contextId` that devices join with a code; the owner device manages members and archives it |
+| [inbox](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/inbox.md) | The hub hosts devices that have no public URL and queues requests until they connect |
+| [directory](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/directory.md) | Lists the devices a caller may reach: its owner's and those sharing a session |
+| [approval](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/approval.md) | A risky task pauses in `INPUT_REQUIRED` until another device of the owner decides, or a grant lets it through |
+| [context-snapshot](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/context-snapshot.md) | Versioned working state for a session, so another device can continue it |
+| [presence](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/presence.md) | Online, busy, away or offline, from heartbeats |
+| [handoff](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/handoff.md) | Moves the lead of a session to another device |
+| [artifact-store](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/artifact-store.md) | Files up to 50 MB, referenced from messages by signed URL |
+| [budget](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/budget.md) | A daily limit on the units, usually runs, a device spends in a session |
+| [schedule](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/schedule.md) | Tasks the hub sends on a device's behalf, once or on an interval |
 
 Devices authenticate with OAuth 2.0 client credentials and `private_key_jwt` (RFC 7523), so a
-device's identity is its key pair. [spec/identity.md](spec/identity.md) covers owners, devices and
+device's identity is its key pair. [spec/identity.md](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/identity.md) covers owners, devices and
 names.
 
 ## How it works
@@ -320,7 +320,7 @@ The laptop agent reaches the hub through the MCP bridge. The worker on the serve
 outbound stream open to the hub and runs only the tasks its own policy allows; risky actions wait
 for approval. The hub stores tasks, inbox items and snapshots in SQLite or PostgreSQL.
 
-[docs/architecture.md](docs/architecture.md) covers the packages, the design decisions and the
+[docs/architecture.md](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/architecture.md) covers the packages, the design decisions and the
 security model.
 
 ## Roadmap
@@ -369,7 +369,7 @@ Next: an approval page that works from a phone, and trying the `codex`, `gemini`
 </details>
 
 `a2a-server-hub` is the private deployment of this library on a small VPS, with Caddy,
-PostgreSQL and systemd; [docs/deploy.md](docs/deploy.md) describes the same setup.
+PostgreSQL and systemd; [docs/deploy.md](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/deploy.md) describes the same setup.
 
 ## Development
 
@@ -391,7 +391,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-227 passed, 10 skipped in 36.42s
+227 passed, 10 skipped in 36.54s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
@@ -402,10 +402,10 @@ agents.
 To check A2A conformance, `make tck` clones the [A2A TCK](https://github.com/a2aproject/a2a-tck) into
 `.tck/` and runs its MUST tests against a local hub. 133 pass; the 4 that fail also fail against
 the TCK's own reference server and are listed in
-[conformance/known-failures.txt](conformance/known-failures.txt).
+[conformance/known-failures.txt](https://github.com/MAJIIDMN/a2a-protocol/blob/main/conformance/known-failures.txt).
 
 A `v*` tag publishes to PyPI and the MCP Registry and pushes the hub image to GHCR through
-[.github/workflows/release.yml](.github/workflows/release.yml), with no stored token.
+[.github/workflows/release.yml](https://github.com/MAJIIDMN/a2a-protocol/blob/main/.github/workflows/release.yml), with no stored token.
 
 `docs/demo/record.sh` rerecords the demo at the top of this page from a real run; it needs `jq`
 and the `render-terminal.mjs` script of the
@@ -418,10 +418,10 @@ Ask questions and report bugs in [GitHub issues](https://github.com/MAJIIDMN/a2a
 ## Contributing
 
 Issues and pull requests are welcome; open an issue before starting anything large.
-[CONTRIBUTING.md](CONTRIBUTING.md) covers development setup, how to change an extension, and what
+[CONTRIBUTING.md](https://github.com/MAJIIDMN/a2a-protocol/blob/main/CONTRIBUTING.md) covers development setup, how to change an extension, and what
 a pull request needs.
 
 ## License
 
-[MIT](LICENSE). The A2A specification and `a2a-sdk` are Apache-2.0 projects of the
+[MIT](https://github.com/MAJIIDMN/a2a-protocol/blob/main/LICENSE). The A2A specification and `a2a-sdk` are Apache-2.0 projects of the
 [a2aproject](https://github.com/a2aproject) organization.
