@@ -46,3 +46,17 @@ def test_worker_reports_a_policy_mistake_in_one_line(tmp_path: Path) -> None:
 
     with pytest.raises(SystemExit, match="unrestricted"):
         main(["worker", str(policy)])
+
+
+def test_doctor_names_the_missing_config(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as done:
+        main(["--config", str(tmp_path / "none.yaml"), "doctor"])
+
+    assert done.value.code == 1 and "FAIL  config" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("value", "seconds"), [("3600", 3600), ("30m", 1800), ("6h", 21600), ("1d", 86400)])
+def test_intervals_read_as_seconds(value: str, seconds: int) -> None:
+    from a2a_protocol.cli import seconds as parse
+
+    assert parse(value) == seconds

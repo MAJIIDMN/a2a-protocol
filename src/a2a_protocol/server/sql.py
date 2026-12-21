@@ -152,7 +152,45 @@ sessions = sa.Table(
     sa.Column("code_hash", sa.String(64), nullable=True, unique=True),
     sa.Column("code_created_at", sa.Double, nullable=True),
     sa.Column("code_expires_at", sa.Double, nullable=True),
+    sa.Column("archived_at", sa.Double, nullable=True),
     sa.UniqueConstraint("owner_id", "slug", name="uq_sessions_owner_slug"),
+)
+
+budgets = sa.Table(
+    "budgets",
+    metadata,
+    sa.Column("session_id", sa.String(16), sa.ForeignKey("sessions.session_id"), primary_key=True),
+    sa.Column("agent_id", sa.String(200), primary_key=True),
+    sa.Column("units_per_day", sa.Integer, nullable=False),
+    sa.Column("set_by", sa.String(200), nullable=False),
+    sa.Column("set_at", sa.Double, nullable=False),
+)
+
+budget_usage = sa.Table(
+    "budget_usage",
+    metadata,
+    sa.Column("session_id", sa.String(16), sa.ForeignKey("sessions.session_id"), primary_key=True),
+    sa.Column("agent_id", sa.String(200), primary_key=True),
+    sa.Column("day", sa.String(10), primary_key=True),
+    sa.Column("units", sa.Integer, nullable=False),
+)
+
+schedules = sa.Table(
+    "schedules",
+    metadata,
+    sa.Column("schedule_id", sa.String(36), primary_key=True),
+    sa.Column("session_id", sa.String(16), sa.ForeignKey("sessions.session_id"), nullable=False, index=True),
+    sa.Column("created_by", sa.String(200), nullable=False),
+    sa.Column("to_agent", sa.String(200), nullable=False),
+    sa.Column("text", sa.Text, nullable=False),
+    sa.Column("interval_seconds", sa.Integer, nullable=True),
+    sa.Column("next_run_at", sa.Double, nullable=True, index=True),
+    sa.Column("last_run_at", sa.Double, nullable=True),
+    sa.Column("last_task_id", sa.String(64), nullable=True),
+    sa.Column("runs", sa.Integer, nullable=False),
+    sa.Column("state", sa.String(16), nullable=False),
+    sa.Column("stopped_reason", sa.String(200), nullable=True),
+    sa.Column("created_at", sa.Double, nullable=False),
 )
 
 # A session is the A2A context, so members are keyed by context_id as the extensions call it.
@@ -347,11 +385,27 @@ async def migrate(engine: AsyncEngine, revision: str = "head", *, downgrade: boo
         await conn.run_sync(lambda connection: step(_alembic_config(connection), revision))
 
 
-async def is_participant(engine: AsyncEngine, context_id: str, agent_id: str) -> bool:
-    """True when the device is a member of the session."""
-    query = sa.select(session_members.c.agent_id).where(
-        session_members.c.context_id == context_id, session_members.c.agent_id == agent_id
+def live_sessions() -> sa.Select[Any]:
+    """IDs of sessions that are not archived."""
+    return sa.select(sessions.c.session_id).where(sessions.c.archived_at.is_(None))
+
+
+def live_member(context_id: str, agent_id: str) -> sa.Select[Any]:
+    """The membership row, if the device is in the session and the session is not archived."""
+    return (
+        sa.select(session_members.c.agent_id)
+        .join(sessions, sessions.c.session_id == session_members.c.context_id)
+        .where(
+            session_members.c.context_id == context_id,
+            session_members.c.agent_id == agent_id,
+            sessions.c.archived_at.is_(None),
+        )
     )
+
+
+async def is_participant(engine: AsyncEngine, context_id: str, agent_id: str) -> bool:
+    """True when the device is a member of the session and the session is not archived."""
+    query = live_member(context_id, agent_id)
     async with engine.connect() as conn:
         return (await conn.execute(query)).first() is not None
 

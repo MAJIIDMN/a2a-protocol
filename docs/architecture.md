@@ -30,7 +30,7 @@ An **owner** is a person (`alice`). A **device** is one machine or runtime of an
 enrollment code. A **session** is a shared A2A `contextId` named `handle/slug`
 (`alice/job-hunt`). Devices of any owner join it with a code, and every message, snapshot,
 artifact and handoff belongs to one session. The device that created a session owns it: it
-rotates the code, revokes members, renames and transfers the session.
+rotates the code, revokes members, renames, transfers and archives the session.
 
 ## Packages
 
@@ -40,9 +40,9 @@ rotates the code, revokes members, renames and transfers the session.
 | `ext` | One module per extension. Each exposes its `AgentExtension` declaration, server handlers and client helpers | `auth`, `server` storage |
 | `server` | App factory that mounts the SDK's JSON-RPC and REST routes, the extension routes, storage (SQLite or PostgreSQL through SQLAlchemy), authorization rules and size limits; the `a2a-hub` command (serve, owners, devices, keys, sessions, retention) with settings from the environment. Installed with the `server` extra | `a2a-sdk[http-server,sql]`, `alembic`, `uvicorn` |
 | `client` | Hub client over httpx: tokens, the folder's current session, extension calls, messages to hosted devices, a reconnecting inbox stream and verified card lookup | `auth` |
-| `worker` | Long-running loop that reads a device's inbox for the sessions its policy lists and runs each task through a runner: Claude Code, OpenCode, or any CLI agent from a command template | `client` |
+| `worker` | Long-running loop that reads a device's inbox for the sessions its policy lists and runs each task through a runner: Claude Code, OpenCode, or any CLI agent from a command template. Spends one unit of the device's budget per run, and can raise desktop notifications for what waits for a person | `client` |
 | `mcp` | MCP server that turns A2A operations into tools for coding agents | `client` |
-| `cli` | The `a2a` command: enrollment from an invite link, `setup` per coding agent (or any MCP client through `generic`), rules block, devices, sessions, send, inbox, approvals, grants, snapshots | `client` |
+| `cli` | The `a2a` command: enrollment from an invite link, `setup` per coding agent (or any MCP client through `generic`), rules block, `doctor`, devices, sessions, send, inbox, approvals, grants, snapshots, budgets, schedules | `client` |
 
 ## Design decisions
 
@@ -83,6 +83,12 @@ admits nobody without a code, and only its admin creates owners.
   `a2a_whoami` at the start, as its rules block tells it. The session comes from `A2A_SESSION`,
   the folder map or the working folder, not from MCP roots, which MCP deprecated in its
   2026-07-28 specification.
+- **Budgets count, they do not police.** The hub adds up units the device reports with
+  `budget/Spend` and refuses past the limit, atomically. It cannot see a model run, so a budget
+  limits the owner's own worker, which is the case it exists for: an unattended paid model.
+- **The hub sends scheduled tasks as the creator.** A schedule run is an ordinary task from the
+  creator, sent by the hub's sweep loop, so it needs no new delivery path and can do no more than
+  the creator could by hand. Membership is checked again before each run.
 - **Session state is an artifact.** A context snapshot is a versioned artifact attached to a
   session. Code stays in git and project rules stay in `AGENTS.md`; the library does not try
   to be a shared memory.

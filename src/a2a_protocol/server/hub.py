@@ -28,12 +28,14 @@ from starlette.applications import Starlette
 from a2a_protocol.auth import AgentKey, AuthorizationServer, TokenVerifier
 from a2a_protocol.ext.approval import Approvals
 from a2a_protocol.ext.artifacts import ArtifactStore
+from a2a_protocol.ext.budget import Budgets
 from a2a_protocol.ext.device import Devices
 from a2a_protocol.ext.directory import Directory
 from a2a_protocol.ext.handoff import Handoffs
 from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.presence import Presence
 from a2a_protocol.ext.router import Extension
+from a2a_protocol.ext.schedule import Schedules
 from a2a_protocol.ext.session import Sessions
 from a2a_protocol.ext.snapshots import Snapshots
 from a2a_protocol.server.app import MAX_BODY_BYTES, MAX_FILE_BYTES, RPC_PATH, TOKEN_PATH, create_hub_app
@@ -79,15 +81,18 @@ class Hub:
     snapshots: Snapshots
     handoffs: Handoffs
     sessions: Sessions
+    budgets: Budgets
+    schedules: Schedules
     extensions: list[Extension]
 
     async def sweep(self) -> dict[str, int]:
-        """Expire approvals and handoff offers, and purge items and files past retention."""
+        """Expire approvals and handoff offers, purge items and files past retention, fire schedules."""
         return {
             "approvals": await self.approvals.sweep(),
             "handoffs": await self.handoffs.sweep(),
             "inbox": await self.inbox.purge(),
             "files": await self.artifacts.purge(),
+            "schedules": await self.schedules.fire_due(),
         }
 
 
@@ -158,6 +163,8 @@ def create_hub(
     approvals = Approvals(engine, inbox, directory, sessions)
     snapshots = Snapshots(engine, inbox)
     handoffs = Handoffs(engine, directory, inbox, snapshots, sessions)
+    budgets = Budgets(engine, directory, sessions)
+    schedules = Schedules(engine, directory, sessions, inbox)
 
     async def session_event(
         device: str, sender: str, session_id: str, kind: str, data: dict[str, Any]
@@ -165,7 +172,19 @@ def create_hub(
         await inbox.enqueue(device, "event", "", session_id, sender, {"event": {"type": kind, "data": data}})
 
     sessions.events = session_event
-    parts = (devices, sessions, directory, presence, inbox, artifacts, approvals, snapshots, handoffs)
+    parts = (
+        devices,
+        sessions,
+        directory,
+        presence,
+        inbox,
+        artifacts,
+        approvals,
+        snapshots,
+        handoffs,
+        budgets,
+        schedules,
+    )
     extensions = [part.extension() for part in parts] + (more_extensions or [])
     hub: Hub | None = None
 
@@ -229,6 +248,8 @@ def create_hub(
         snapshots,
         handoffs,
         sessions,
+        budgets,
+        schedules,
         extensions,
     )
     return hub

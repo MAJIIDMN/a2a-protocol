@@ -133,6 +133,59 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         params = {"session": await session_arg(session), "device": device}
         return dict(await client().call("session/Revoke", params))
 
+    @server.tool(
+        description="Archive a session so nobody can use it, or restore an archived one (give its name)."
+        + OWNER_ONLY
+    )
+    async def a2a_session_archive(session: str = "", restore: bool = False) -> dict[str, Any]:
+        params = {"session": session if restore else await session_arg(session), "restore": restore}
+        return dict(await client().call("session/Archive", params))
+
+    @server.tool()
+    async def a2a_budget(device: str = "", session: str = "") -> dict[str, Any]:
+        """A device's daily budget in a session (default: this device, current session): limit, used
+        today, remaining and when it resets."""
+        params = {"session": await session_arg(session), **({"device": device} if device else {})}
+        return dict(await client().call("budget/Get", params))
+
+    @server.tool(
+        description="Set a device's daily budget in a session in units (usually runs); units_per_day < 0 "
+        "removes the limit. Only devices of the same owner can set it." + OWNER_ONLY
+    )
+    async def a2a_budget_set(units_per_day: int, device: str = "", session: str = "") -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "session": await session_arg(session),
+            "unitsPerDay": units_per_day if units_per_day >= 0 else None,
+            **({"device": device} if device else {}),
+        }
+        return dict(await client().call("budget/Set", params))
+
+    @server.tool(
+        description="Have the hub send a task to a device of the session later: once at `at` (RFC 3339), "
+        "every `interval_seconds` (at least 300), or both." + OWNER_ONLY
+    )
+    async def a2a_schedule_create(
+        to: str, text: str, interval_seconds: int = 0, at: str = "", session: str = ""
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"session": await session_arg(session), "to": to, "text": text}
+        if interval_seconds:
+            params["intervalSeconds"] = interval_seconds
+        if at:
+            params["at"] = at
+        return dict(await client().call("schedule/Create", params))
+
+    @server.tool()
+    async def a2a_schedules(session: str = "", include_ended: bool = False) -> dict[str, Any]:
+        """Schedules this device made or receives, in one session or all."""
+        params: dict[str, Any] = {"includeEnded": include_ended}
+        if session:
+            params["session"] = await session_arg(session)
+        return dict(await client().call("schedule/List", params))
+
+    @server.tool(description="Stop a schedule this device made or receives." + OWNER_ONLY)
+    async def a2a_schedule_delete(schedule_id: str) -> dict[str, Any]:
+        return dict(await client().call("schedule/Delete", {"scheduleId": schedule_id}))
+
     @server.tool(description="Make another member device the session's owner." + OWNER_ONLY)
     async def a2a_session_transfer(device: str, session: str = "") -> dict[str, Any]:
         params = {"session": await session_arg(session), "device": device}

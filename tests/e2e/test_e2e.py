@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from a2a_protocol.auth import AgentKey
 from a2a_protocol.auth.scopes import STANDARD_SCOPES
+from a2a_protocol.cli import doctor
 from a2a_protocol.client import HubClient
 from a2a_protocol.mcp import create_server
 from a2a_protocol.server.hub import Hub, HubConfig, create_hub
@@ -176,7 +177,7 @@ async def test_mcp_session_sends_and_answers(live: Live) -> None:
 
     assert items[0]["message"]["parts"][0]["text"] == "ping"
     assert done["artifacts"][0]["parts"][0]["text"] == "pong"
-    assert len(tools) == 24
+    assert len(tools) == 30
 
 
 async def test_ten_megabyte_file_goes_through_the_artifact_store(live: Live) -> None:
@@ -295,6 +296,12 @@ async def test_enroll_join_claim_grant_and_revoke_through_the_cli(
     revoked = await laptop.call("session/Revoke", {"session": "plans", "device": "budi.laptop"})
     refused = main(["--config", str(budi_config), "send", "tester.laptop", "still here?"])
     capsys.readouterr()
+    every = await cli(
+        mine_config, "schedule", "add", "tester.laptop", "ping", "--every", "1h", "--session", "plans"
+    )
+    budget = await cli(mine_config, "budget", "set", "3", "--session", "plans")
+    doctor_code = await anyio.to_thread.run_sync(doctor.run, mine_config, tmp_path)
+    checked = capsys.readouterr().out
 
     assert budi["deviceName"] == "budi.laptop" and budi["ownerId"] == budi_owner["ownerId"]
     assert invite == f"{live.url}/enroll#{invite.split('#')[1]}"
@@ -305,6 +312,9 @@ async def test_enroll_join_claim_grant_and_revoke_through_the_cli(
     assert grant["deviceName"] == "tester.laptop" and grant["grantedByName"] == "tester.vps"
     assert "budi.laptop" not in [m["deviceName"] for m in revoked["members"]]
     assert refused == 1
+    assert every["intervalSeconds"] == 3600 and every["toName"] == "tester.laptop"
+    assert budget["unitsPerDay"] == 3 and budget["deviceName"] == "tester.vps"
+    assert doctor_code == 0 and "ok    device: tester.vps" in checked
 
 
 async def test_an_open_mcp_session_keeps_the_device_online(live: Live) -> None:

@@ -18,7 +18,7 @@ from a2a_protocol.auth.cards import sign_card
 from a2a_protocol.auth.keys import AgentKey
 from a2a_protocol.auth.scopes import ADMIN, DIRECTORY_READ
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
-from a2a_protocol.server.sql import agents, clients, devices, owners, session_members
+from a2a_protocol.server.sql import agents, clients, devices, live_sessions, owners, session_members
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1"
 INBOX_URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1"
@@ -76,7 +76,8 @@ class Directory:
             mine = sa.select(devices.c.owner_id).where(devices.c.device_id == caller.agent_id)
             peers = sa.select(devices.c.device_id).where(devices.c.owner_id.in_(mine))
             joined = sa.select(session_members.c.context_id).where(
-                session_members.c.agent_id == caller.agent_id
+                session_members.c.agent_id == caller.agent_id,
+                session_members.c.context_id.in_(live_sessions()),
             )
             shared = sa.select(session_members.c.agent_id).where(session_members.c.context_id.in_(joined))
             query = query.where(
@@ -170,7 +171,9 @@ class Directory:
         return sign_card(card, self._key)
 
     async def shared_sessions(self, a: str, b: str) -> list[str]:
-        mine = sa.select(session_members.c.context_id).where(session_members.c.agent_id == a)
+        mine = sa.select(session_members.c.context_id).where(
+            session_members.c.agent_id == a, session_members.c.context_id.in_(live_sessions())
+        )
         query = (
             sa.select(session_members.c.context_id)
             .where(session_members.c.agent_id == b, session_members.c.context_id.in_(mine))

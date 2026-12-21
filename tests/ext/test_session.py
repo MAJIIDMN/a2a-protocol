@@ -183,3 +183,32 @@ async def test_inbox_filters_by_session_claims_on_first_ack_and_summarises(env: 
     assert second["acked"] == [] and second["taken"][0]["client"] == "window-1"
     assert again["acked"] == [only_two[0]["itemId"]]
     assert stats["pending"] == 1
+
+
+async def test_an_archived_session_is_gone_for_everyone_until_the_owner_restores_it(env: Env) -> None:
+    laptop, budi = await env.agent("laptop", owner="majiid"), await env.agent("budi", owner="budi")
+    created = await env.call(laptop, "session/Create", {"slug": "old"})
+    session_id = created["session"]["sessionId"]
+    await env.call(budi, "session/Join", {"code": created["code"]})
+    with pytest.raises(RpcError) as not_owner:
+        await env.call(budi, "session/Archive", {"session": session_id})
+
+    archived = await env.call(laptop, "session/Archive", {"session": "old"})
+    listed = await env.call(laptop, "session/List")
+    everything = await env.call(laptop, "session/List", {"includeArchived": True})
+    refused = await env.send(budi, "laptop", "hi", contextId=session_id)
+    budi_sees = await env.call(budi, "directory/List")
+    with pytest.raises(RpcError) as rejoin:
+        await env.call(budi, "session/Join", {"code": created["code"]})
+    with pytest.raises(RpcError) as twice:
+        await env.call(laptop, "session/Archive", {"session": "old"})
+    restored = await env.call(laptop, "session/Archive", {"session": "old", "restore": True})
+    talks_again = await env.send(budi, "laptop", "back", contextId=session_id)
+
+    assert not_owner.value.code == 4282
+    assert "archivedAt" in archived and listed["sessions"] == []
+    assert [s["sessionName"] for s in everything["sessions"]] == ["majiid/old"]
+    assert refused["error"]["code"] == 4283
+    assert "majiid.laptop" not in [e["deviceName"] for e in budi_sees["entries"]]
+    assert rejoin.value.code == 4281 and twice.value.code == 4289
+    assert "archivedAt" not in restored and "result" in talks_again

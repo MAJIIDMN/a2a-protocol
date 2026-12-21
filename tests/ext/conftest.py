@@ -30,6 +30,8 @@ ALL_EXTENSIONS = ", ".join(
         "handoff",
         "device",
         "session",
+        "budget",
+        "schedule",
     )
 )
 HEADERS = {"A2A-Version": "1.0", "A2A-Extensions": ALL_EXTENSIONS}

@@ -18,6 +18,7 @@ from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.sql import (
     devices,
     inbox_items,
+    is_participant,
     owners,
     session_members,
     session_revocations,
@@ -54,11 +55,8 @@ class Sessions:
     # Lookups other extensions use.
 
     async def is_member(self, session_id: str, device_id: str) -> bool:
-        query = sa.select(session_members.c.agent_id).where(
-            session_members.c.context_id == session_id, session_members.c.agent_id == device_id
-        )
-        async with self.engine.connect() as conn:
-            return (await conn.execute(query)).first() is not None
+        """A member of a live session: archived sessions let nobody in."""
+        return await is_participant(self.engine, session_id, device_id)
 
     async def add_member(self, session_id: str, device_id: str) -> None:
         if await self.is_member(session_id, device_id):
@@ -172,6 +170,7 @@ class Sessions:
             "role": "owner" if row.owner_device == device_id else "member",
             "createdAt": rfc3339(row.created_at),
             "joinedAt": rfc3339(joined) if joined is not None else None,
+            **({"archivedAt": rfc3339(row.archived_at)} if row.archived_at else {}),
         }
 
     async def names(self, session_ids: list[str]) -> dict[str, str]:
@@ -186,8 +185,9 @@ class Sessions:
 
     # Resolution.
 
-    async def resolve(self, caller: Caller, value: Any) -> str:
-        """A session the caller is a member of, by ID, full name (`handle/slug`) or slug."""
+    async def resolve(self, caller: Caller, value: Any, *, archived: bool = False) -> str:
+        """A session the caller is a member of, by ID, full name (`handle/slug`) or slug. Archived
+        sessions resolve only with `archived=True`, so every other method treats them as gone."""
         name = str(value or "")
         mine = sa.select(session_members.c.context_id).where(session_members.c.agent_id == caller.agent_id)
         handle, _, slug = name.partition("/")
@@ -195,6 +195,7 @@ class Sessions:
             sa.select(sessions.c.session_id, owners.c.handle, sessions.c.slug)
             .join(owners, owners.c.owner_id == sessions.c.owner_id)
             .where(sessions.c.session_id.in_(mine))
+            .where(sa.true() if archived else sessions.c.archived_at.is_(None))
             .where(
                 sa.or_(
                     sessions.c.session_id == name,
@@ -214,8 +215,8 @@ class Sessions:
             raise not_found()
         return str(matches[0].session_id)
 
-    async def _owned(self, caller: Caller, value: Any) -> Any:
-        session_id = await self.resolve(caller, value)
+    async def _owned(self, caller: Caller, value: Any, *, archived: bool = False) -> Any:
+        session_id = await self.resolve(caller, value, archived=archived)
         row = await self._row(session_id)
         if row.owner_device != caller.agent_id:
             raise ExtError(4282, 403, "only the session's owner device can do this")
@@ -310,7 +311,13 @@ class Sessions:
         return await self.view(await self.resolve(caller, params.get("session")), caller.agent_id)
 
     async def _list(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        query = sa.select(session_members.c.context_id).where(session_members.c.agent_id == caller.agent_id)
+        query = (
+            sa.select(session_members.c.context_id)
+            .join(sessions, sessions.c.session_id == session_members.c.context_id)
+            .where(session_members.c.agent_id == caller.agent_id)
+        )
+        if not params.get("includeArchived"):
+            query = query.where(sessions.c.archived_at.is_(None))
         async with self.engine.connect() as conn:
             ids = list((await conn.execute(query)).scalars())
         views = [await self.view(i, caller.agent_id) for i in ids]
@@ -486,6 +493,28 @@ class Sessions:
         await self._set_owner(row.session_id, device_id)
         return await self.view(row.session_id, caller.agent_id)
 
+    async def _archive(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
+        """Archives a session, or restores it with `restore: true`. Archiving drops the join code."""
+        restore = bool(params.get("restore"))
+        row = await self._owned(caller, params.get("session"), archived=True)
+        if bool(row.archived_at) != restore:
+            state = "live" if restore else "archived"
+            raise ExtError(4289, 409, f"session is already {state}")
+        values: dict[str, Any] = (
+            {"archived_at": None}
+            if restore
+            else {
+                "archived_at": time.time(),
+                "code_hash": None,
+                "code_expires_at": None,
+            }
+        )
+        async with self.engine.begin() as conn:
+            await conn.execute(
+                sessions.update().where(sessions.c.session_id == row.session_id).values(**values)
+            )
+        return await self.view(row.session_id, caller.agent_id)
+
     async def transfer_as_admin(self, session_id: str, device_id: str) -> None:
         """For the admin CLI: give a session whose owner devices are gone to one of its members."""
         if not await self.is_member(session_id, device_id):
@@ -503,6 +532,7 @@ class Sessions:
                 "sessionName": f"{r.handle}/{r.slug}",
                 "ownerDeviceId": r.owner_device,
                 "members": len(await self.members(r.session_id)),
+                **({"archivedAt": rfc3339(r.archived_at)} if r.archived_at else {}),
             }
             for r in rows
         ]
@@ -523,5 +553,6 @@ class Sessions:
                 Method("session/Revoke", self._revoke, scope=TASKS_SEND),
                 Method("session/Rename", self._rename, scope=TASKS_SEND),
                 Method("session/Transfer", self._transfer, scope=TASKS_SEND),
+                Method("session/Archive", self._archive, scope=TASKS_SEND),
             ],
         )

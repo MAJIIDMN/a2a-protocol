@@ -17,7 +17,7 @@ import httpx
 import yaml
 
 from a2a_protocol.auth import AgentKey
-from a2a_protocol.cli import setup
+from a2a_protocol.cli import doctor, setup
 from a2a_protocol.client import DEFAULT_CONFIG, DEFAULT_KEY, ClientConfig, HubClient, parse_invite
 
 Command = Callable[[HubClient, argparse.Namespace], Awaitable[Any]]
@@ -51,6 +51,36 @@ def linked(command: Command, kind: str) -> Command:
         return c.with_link(await command(c, a), kind)
 
     return run
+
+
+def seconds(value: str) -> int:
+    """3600, 90s, 30m, 6h or 1d as seconds."""
+    units = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    if value[-1:] in units:
+        return int(value[:-1]) * units[value[-1]]
+    return int(value)
+
+
+async def _session_archive(c: HubClient, a: argparse.Namespace) -> Any:
+    # An archived session no longer resolves to the folder's session, so restoring needs its name.
+    if a.restore and not a.session:
+        raise ValueError("name the session to restore, for example alice/old-plans")
+    session = a.session if a.restore else await c.session_id(a.session)
+    return await c.call("session/Archive", {"session": session, "restore": bool(a.restore)})
+
+
+async def _budget_set(c: HubClient, a: argparse.Namespace) -> Any:
+    params = {"session": await c.session_id(a.session), "unitsPerDay": a.units}
+    if a.device:
+        params["device"] = a.device
+    return await c.call("budget/Set", params)
+
+
+async def _schedule_list(c: HubClient, a: argparse.Namespace) -> Any:
+    params: dict[str, Any] = {"includeEnded": bool(a.include_ended)}
+    if a.session:
+        params["session"] = await c.session_id(a.session)
+    return await c.call("schedule/List", params)
 
 
 async def _session_join(c: HubClient, a: argparse.Namespace) -> Any:
@@ -330,7 +360,9 @@ def parser() -> argparse.ArgumentParser:
     ses = sub.add_parser("session", help="create, join and manage sessions").add_subparsers(
         dest="op", required=True
     )
-    ses.add_parser("list").set_defaults(run=rpc("session/List"))
+    s = ses.add_parser("list")
+    s.add_argument("--all", dest="include_archived", action="store_const", const=True, help="archived too")
+    s.set_defaults(run=rpc("session/List", includeArchived="include_archived"))
     s = ses.add_parser("create")
     s.add_argument("slug")
     s.set_defaults(run=linked(rpc("session/Create", slug="slug"), "join"))
@@ -362,6 +394,47 @@ def parser() -> argparse.ArgumentParser:
         s.add_argument(arg)
         s.add_argument("--session")
         s.set_defaults(run=rpc(f"session/{method}", session="session", **{arg: arg}))
+
+    s = ses.add_parser("archive", help="archive a session nobody should use, or --restore it (owner device)")
+    s.add_argument("session", nargs="?")
+    s.add_argument("--restore", action="store_const", const=True)
+    s.set_defaults(run=_session_archive)
+
+    bud = sub.add_parser("budget", help="daily budgets of devices in a session").add_subparsers(
+        dest="op", required=True
+    )
+    s = bud.add_parser("show", help="limit, used today and remaining (default: this device)")
+    s.add_argument("--device")
+    s.add_argument("--session")
+    s.set_defaults(run=rpc("budget/Get", device="device", session="session"))
+    s = bud.add_parser("set", help="set a device's daily limit in units (runs); 'none' removes it")
+    s.add_argument("units", type=lambda v: None if v == "none" else int(v))
+    s.add_argument("--device")
+    s.add_argument("--session")
+    s.set_defaults(run=_budget_set)
+
+    sch = sub.add_parser("schedule", help="tasks the hub sends later or on an interval").add_subparsers(
+        dest="op", required=True
+    )
+    s = sch.add_parser("add", help="send TEXT to device TO at --at, every --every, or both")
+    s.add_argument("to")
+    s.add_argument("text")
+    s.add_argument("--every", type=seconds, help="interval: 3600, 30m, 6h, 1d (at least 5m)")
+    s.add_argument("--at", help="first run, RFC 3339 (default: one interval from now)")
+    s.add_argument("--session")
+    s.set_defaults(
+        run=rpc("schedule/Create", to="to", text="text", intervalSeconds="every", at="at", session="session")
+    )
+    s = sch.add_parser("list")
+    s.add_argument("--session")
+    s.add_argument("--all", dest="include_ended", action="store_const", const=True, help="ended ones too")
+    s.set_defaults(run=_schedule_list)
+    s = sch.add_parser("delete")
+    s.add_argument("schedule_id")
+    s.set_defaults(run=rpc("schedule/Delete", scheduleId="schedule_id"))
+
+    s = sub.add_parser("doctor", help="check the config, key, hub, session and agent setup")
+    s.set_defaults(local=lambda a: sys.exit(doctor.run(Path(a.config).expanduser())))
 
     s = sub.add_parser("send", help="send a task to a device in the current session")
     s.add_argument("to")

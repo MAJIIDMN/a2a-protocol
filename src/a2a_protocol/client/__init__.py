@@ -38,6 +38,8 @@ EXTENSIONS = ", ".join(
         "handoff",
         "device",
         "session",
+        "budget",
+        "schedule",
     )
 )
 DEFAULT_CONFIG = Path(os.environ.get("A2A_CONFIG", "~/.a2a/config.yaml")).expanduser()

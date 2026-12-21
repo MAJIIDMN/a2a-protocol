@@ -28,6 +28,9 @@ from a2a.types import (
     AgentInterface,
     AgentSkill,
     Artifact,
+    Message,
+    Part,
+    Role,
     Task,
     TaskArtifactUpdateEvent,
     TaskState,
@@ -130,6 +133,22 @@ class Inbox:
             )
         self._notify(agent_id)
         return item_id
+
+    async def send_text(
+        self, sender: str, target: str, context_id: str, text: str, metadata: dict[str, Any] | None = None
+    ) -> str:
+        """Queues a text task from `sender` to `target`, as if the sender had sent it, for messages the
+        hub sends on a device's behalf (schedules). Returns the task ID, which the sender can query."""
+        message = Message(
+            role=Role.ROLE_USER, message_id=uuid.uuid4().hex, context_id=context_id, parts=[Part(text=text)]
+        )
+        if metadata:
+            message.metadata.update(metadata)
+        task = new_task_from_user_message(message)
+        await self._tasks.save(task, ServerCallContext(user=_Owner(sender)))
+        payload = {"message": MessageToDict(message)}
+        await self.enqueue(target, "message", task.id, context_id, sender, payload)
+        return str(task.id)
 
     async def deliver(
         self,
