@@ -314,3 +314,22 @@ async def test_enroll_join_claim_grant_and_revoke_through_the_cli(
     assert grant["deviceName"] == "tester.laptop" and grant["grantedByName"] == "tester.vps"
     assert "budi.laptop" not in [m["deviceName"] for m in revoked["members"]]
     assert refused == 1
+
+
+async def test_an_open_mcp_session_keeps_the_device_online(live: Live) -> None:
+    from mcp.client.client import Client
+
+    a, b = await live.client("laptop.a"), await live.client("vps.b")
+
+    async def status() -> str:
+        return str((await b.call("presence/Get", {"devices": ["laptop.a"]}))["presence"][0]["status"])
+
+    before = await status()
+    async with Client(create_server(lambda: a)) as mcp:
+        with anyio.fail_after(5):
+            while await status() != "online":
+                await anyio.sleep(0.1)
+        await mcp.call_tool("a2a_presence", {"status": "busy"})
+        during = await status()
+
+    assert before == "offline" and during == "busy"
