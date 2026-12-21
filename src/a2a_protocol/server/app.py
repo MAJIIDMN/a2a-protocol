@@ -37,6 +37,7 @@ CARD_PATH = "/.well-known/agent-card.json"
 TOKEN_PATH = "/oauth/token"
 HEALTH_PATH = "/healthz"
 JWKS_PATH = "/.well-known/jwks.json"
+ENROLL_PATH = "/enroll"
 RPC_PATH = "/a2a"
 REST_PREFIX = "/a2a/rest"
 FILES_PREFIX = "/files/"
@@ -124,7 +125,7 @@ def create_hub_app(
     app.add_middleware(
         BearerAuthMiddleware,
         verifier=verifier,
-        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH, JWKS_PATH),
+        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH, JWKS_PATH, ENROLL_PATH),
         public_when=_public,
     )
     app.add_middleware(

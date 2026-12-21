@@ -70,11 +70,36 @@ group_members = sa.Table(
     sa.Column("agent_id", sa.String(200), primary_key=True, index=True),
 )
 
-aliases = sa.Table(
-    "aliases",
+owners = sa.Table(
+    "owners",
     metadata,
-    sa.Column("alias", sa.String(200), primary_key=True),
-    sa.Column("agent_id", sa.String(200), nullable=False),
+    sa.Column("owner_id", sa.String(16), primary_key=True),
+    sa.Column("handle", sa.String(32), nullable=False, unique=True),
+    sa.Column("disabled", sa.Boolean, nullable=False, default=False),
+    sa.Column("created_at", sa.Double, nullable=False),
+)
+
+devices = sa.Table(
+    "devices",
+    metadata,
+    sa.Column(
+        "device_id", sa.String(200), sa.ForeignKey("clients.agent_id", ondelete="CASCADE"), primary_key=True
+    ),
+    sa.Column("owner_id", sa.String(16), sa.ForeignKey("owners.owner_id"), nullable=False),
+    sa.Column("label", sa.String(63), nullable=False),
+    sa.Column("enrolled_at", sa.Double, nullable=False),
+    sa.Column("enrolled_by", sa.String(200), nullable=False),
+    sa.UniqueConstraint("owner_id", "label", name="uq_devices_owner_label"),
+)
+
+enrollment_codes = sa.Table(
+    "enrollment_codes",
+    metadata,
+    sa.Column("code_hash", sa.String(64), primary_key=True),
+    sa.Column("owner_id", sa.String(16), sa.ForeignKey("owners.owner_id"), nullable=False),
+    sa.Column("issued_by", sa.String(200), nullable=False),
+    sa.Column("expires_at", sa.Double, nullable=False),
+    sa.Column("used_at", sa.Double, nullable=True),
 )
 
 inbox_items = sa.Table(
@@ -240,11 +265,15 @@ class SqlClientRegistry:
                 .where(client_keys.c.agent_id == agent_id)
                 .order_by(client_keys.c.kid)
             )
+            owner = (
+                await conn.execute(sa.select(devices.c.owner_id).where(devices.c.device_id == agent_id))
+            ).scalar()
             return RegisteredClient(
                 agent_id=agent_id,
                 jwks=tuple(keys.scalars()),
                 scopes=frozenset(row.scopes.split()),
                 disabled=row.disabled,
+                owner=owner,
             )
 
 

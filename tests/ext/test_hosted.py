@@ -69,23 +69,14 @@ async def test_terminal_task_cannot_change(env: Env) -> None:
     assert e.value.code == 4101
 
 
-async def test_agents_without_a_shared_group_cannot_reach_each_other(env: Env) -> None:
-    alice = await env.agent("vps.a", groups={"vps"})
-    await env.agent("laptop.b", groups={"laptop"})
+async def test_devices_of_different_owners_cannot_reach_each_other(env: Env) -> None:
+    alice = await env.agent("vps.a")
+    await env.agent("laptop.b", owner="someone")
 
     refused = await env.send(alice, "laptop.b", "hi")
     missing = await env.send(alice, "laptop.nobody", "hi")
 
     assert refused["error"]["code"] == missing["error"]["code"] == 4003
-
-
-async def test_alias_addresses_the_agent(env: Env) -> None:
-    alice, bob = await env.agent("vps.a"), await env.agent("laptop.b")
-    await env.hub.directory.set_alias("laptop", "laptop.b")
-
-    await env.send(alice, "laptop", "hi")
-
-    assert len((await env.call(bob, "inbox/Poll", {}))["items"]) == 1
 
 
 async def test_unacked_items_are_redelivered_then_parked_and_the_task_fails(env: Env) -> None:

@@ -25,12 +25,14 @@ def _print(value: Any) -> None:
 
 
 async def _whoami(c: HubClient, a: argparse.Namespace) -> Any:
-    return {"agentId": c.agent_id, "hub": c.hub, **(await c.call("presence/Get", {"agentIds": [c.agent_id]}))}
+    return {"agentId": c.agent_id, "hub": c.hub, **(await c.call("presence/Get", {"devices": [c.agent_id]}))}
 
 
 async def _agents(c: HubClient, a: argparse.Namespace) -> Any:
     entries = (await c.call("directory/List", {"query": a.query} if a.query else {}))["entries"]
-    return [{"agentId": e["agentId"], "presence": e["presence"], "aliases": e["aliases"]} for e in entries]
+    return [
+        {"deviceId": e["deviceId"], "deviceName": e["deviceName"], "presence": e["presence"]} for e in entries
+    ]
 
 
 async def _send(c: HubClient, a: argparse.Namespace) -> Any:

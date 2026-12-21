@@ -1,4 +1,4 @@
-"""directory extension: which agents a caller may reach, their signed cards, groups and aliases."""
+"""directory extension: which devices a caller may see, their signed cards, and name resolution."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from a2a_protocol.auth.cards import sign_card
 from a2a_protocol.auth.keys import AgentKey
 from a2a_protocol.auth.scopes import ADMIN, DIRECTORY_READ
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
-from a2a_protocol.server.sql import agents, aliases, clients, group_members
+from a2a_protocol.server.sql import agents, clients, devices, group_members, owners
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1"
 INBOX_URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1"
@@ -26,8 +26,12 @@ MAX_PAGE = 100
 
 
 def not_found() -> ExtError:
-    # One error for missing and invisible agents, so ids cannot be probed.
-    return ExtError(4120, 404, "agent not found")
+    # One error for missing and invisible devices, so IDs and names cannot be probed.
+    return ExtError(4120, 404, "device not found")
+
+
+def ambiguous(candidates: list[dict[str, str]]) -> ExtError:
+    return ExtError(4010, 409, "name matches more than one device", {"candidates": candidates})
 
 
 PresenceLookup = Callable[[list[str]], Awaitable[dict[str, str]]]
@@ -63,18 +67,6 @@ class Directory:
         self._key = signing_key
         self.presence: PresenceLookup | None = None
 
-    async def resolve(self, name: str) -> str | None:
-        """Agent id for an id or alias, or None when no such registered agent exists."""
-        async with self._engine.connect() as conn:
-            target = (
-                await conn.execute(sa.select(aliases.c.agent_id).where(aliases.c.alias == name))
-            ).scalar()
-            agent_id = target or name
-            exists = (
-                await conn.execute(sa.select(clients.c.agent_id).where(clients.c.agent_id == agent_id))
-            ).scalar()
-        return agent_id if exists else None
-
     async def groups_of(self, agent_id: str) -> set[str]:
         async with self._engine.connect() as conn:
             rows = await conn.execute(
@@ -83,11 +75,12 @@ class Directory:
             return set(rows.scalars())
 
     async def visible_ids(self, caller: Caller) -> list[str]:
-        """Agents the caller may see: enabled agents sharing a group with it; admins see all."""
+        """Enabled devices of the caller's owner; admins see every client, disabled ones too."""
         query = sa.select(clients.c.agent_id).order_by(clients.c.agent_id)
         if not caller.has(ADMIN):
-            mine = sa.select(group_members.c.group_name).where(group_members.c.agent_id == caller.agent_id)
-            peers = sa.select(group_members.c.agent_id).where(group_members.c.group_name.in_(mine))
+            mine = sa.select(devices.c.owner_id).where(devices.c.device_id == caller.agent_id)
+            peers = sa.select(devices.c.device_id).where(devices.c.owner_id.in_(mine))
+            # shortcut: devices sharing a session with the caller join this list in M11.
             query = query.where(clients.c.disabled.is_(False), clients.c.agent_id.in_(peers))
         async with self._engine.connect() as conn:
             return list((await conn.execute(query)).scalars())
@@ -95,9 +88,44 @@ class Directory:
     async def can_see(self, caller: Caller, agent_id: str) -> bool:
         return agent_id == caller.agent_id or agent_id in await self.visible_ids(caller)
 
+    async def names(self, ids: list[str]) -> dict[str, str]:
+        """Device name per ID; clients that are not devices keep their ID as name."""
+        query = (
+            sa.select(devices.c.device_id, owners.c.handle, devices.c.label)
+            .join(owners, owners.c.owner_id == devices.c.owner_id)
+            .where(devices.c.device_id.in_(ids))
+        )
+        async with self._engine.connect() as conn:
+            found = {r.device_id: f"{r.handle}.{r.label}" for r in await conn.execute(query)}
+        return {i: found.get(i, i) for i in ids}
+
+    async def resolve(self, caller: Caller, name: str) -> str | None:
+        """A visible device by ID, full name (`handle.label`) or label; None when nothing matches.
+        A label that several visible devices share raises error 4010 with the candidates."""
+        ids = sorted({caller.agent_id, *await self.visible_ids(caller)})
+        if name in ids:
+            return name
+        handle, _, label = name.partition(".")
+        query = (
+            sa.select(devices.c.device_id, owners.c.handle, devices.c.label)
+            .join(owners, owners.c.owner_id == devices.c.owner_id)
+            .where(devices.c.device_id.in_(ids))
+            .where(
+                sa.or_(devices.c.label == name, sa.and_(owners.c.handle == handle, devices.c.label == label))
+            )
+            .order_by(devices.c.device_id)
+        )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(query)).all()
+        full = [r for r in rows if f"{r.handle}.{r.label}" == name]
+        matches = full or rows
+        if len(matches) > 1:
+            raise ambiguous([{"id": r.device_id, "name": f"{r.handle}.{r.label}"} for r in matches])
+        return str(matches[0].device_id) if matches else None
+
     async def resolve_visible(self, caller: Caller, name: str) -> str:
-        agent_id = await self.resolve(name)
-        if agent_id is None or not await self.can_see(caller, agent_id):
+        agent_id = await self.resolve(caller, name)
+        if agent_id is None:
             raise not_found()
         return agent_id
 
@@ -114,8 +142,8 @@ class Directory:
         if row is not None and row.card:
             ParseDict(row.card, card, ignore_unknown_fields=True)
         if not card.name:
-            card.name = agent_id
-            card.description = f"Agent {agent_id}, hosted by {self.hub_url}"
+            card.name = (await self.names([agent_id]))[agent_id]
+            card.description = f"Device {card.name}, hosted by {self.hub_url}"
             card.version = "0.0.0"
             card.default_input_modes.append("text/plain")
             card.default_output_modes.append("text/plain")
@@ -141,20 +169,26 @@ class Directory:
         return sign_card(card, self._key)
 
     async def entry(self, agent_id: str) -> dict[str, Any]:
+        query = (
+            sa.select(owners.c.owner_id, owners.c.handle)
+            .join(devices, devices.c.owner_id == owners.c.owner_id)
+            .where(devices.c.device_id == agent_id)
+        )
         async with self._engine.connect() as conn:
             client = (await conn.execute(clients.select().where(clients.c.agent_id == agent_id))).one()
             row = (await conn.execute(agents.select().where(agents.c.agent_id == agent_id))).first()
-            alias_rows = await conn.execute(sa.select(aliases.c.alias).where(aliases.c.agent_id == agent_id))
-            alias_list = sorted(alias_rows.scalars())
+            owner = (await conn.execute(query)).first()
         card = await self.card(agent_id)
         presence = (await self.presence([agent_id])).get(agent_id, "unknown") if self.presence else "unknown"
         entry: dict[str, Any] = {
-            "agentId": agent_id,
+            "deviceId": agent_id,
+            "deviceName": (await self.names([agent_id]))[agent_id],
+            "ownerId": owner.owner_id if owner else None,
+            "ownerHandle": owner.handle if owner else None,
             "card": MessageToDict(card) if card is not None else None,
             "cardUrl": f"{self.hub_url}/agents/{agent_id}/.well-known/agent-card.json",
             "hosted": True,
-            "groups": sorted(await self.groups_of(agent_id)),
-            "aliases": alias_list,
+            "sharedSessions": [],
             "presence": presence,
             "updatedAt": rfc3339(row.updated_at if row is not None else 0),
         }
@@ -175,27 +209,11 @@ class Directory:
                     group_members.insert(), [{"group_name": g, "agent_id": agent_id} for g in groups]
                 )
 
-    async def set_alias(self, alias: str, agent_id: str | None) -> None:
-        async with self._engine.begin() as conn:
-            await conn.execute(aliases.delete().where(aliases.c.alias == alias))
-            if agent_id is not None:
-                await conn.execute(aliases.insert().values(alias=alias, agent_id=agent_id))
-
     async def _list(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         size, offset = page_bounds(params)
-        group, query = params.get("group"), str(params.get("query", "")).lower()
-        ids = await self.visible_ids(caller)
-        if group:
-            async with self._engine.connect() as conn:
-                members = set(
-                    (
-                        await conn.execute(
-                            sa.select(group_members.c.agent_id).where(group_members.c.group_name == group)
-                        )
-                    ).scalars()
-                )
-            ids = [i for i in ids if i in members]
-        entries = [await self.entry(i) for i in ids]
+        query = str(params.get("query", "")).lower()
+        entries = [await self.entry(i) for i in await self.visible_ids(caller)]
+        entries.sort(key=lambda e: e["deviceName"])
         if query:
             entries = [e for e in entries if query in _haystack(e)]
         chunk = entries[offset : offset + size]
@@ -206,21 +224,26 @@ class Directory:
         return result
 
     async def _get(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        return await self.entry(await self.resolve_visible(caller, str(params.get("agentId", ""))))
+        return await self.entry(await self.resolve_visible(caller, str(params.get("device", ""))))
 
     async def _resolve(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        entries, missing = [], []
-        for name in params.get("agentIds", []):
+        entries: list[dict[str, Any]] = []
+        missing: list[str] = []
+        unclear: list[dict[str, Any]] = []
+        for name in params.get("devices", []):
             try:
                 entries.append(await self.entry(await self.resolve_visible(caller, str(name))))
-            except ExtError:
-                missing.append(name)
-        return {"entries": entries, "missing": missing}
+            except ExtError as e:
+                if e.code == 4010:
+                    unclear.append({"value": name, "candidates": e.data["candidates"]})
+                else:
+                    missing.append(name)
+        return {"entries": entries, "missing": missing, "ambiguous": unclear}
 
     def extension(self) -> Extension:
         return Extension(
             uri=URI,
-            description="Private directory of agents reachable through this hub",
+            description="Private directory of devices reachable through this hub",
             params={"maxPageSize": MAX_PAGE},
             methods=[
                 Method("directory/List", self._list, scope=DIRECTORY_READ),
@@ -233,4 +256,4 @@ class Directory:
 def _haystack(entry: dict[str, Any]) -> str:
     card = entry.get("card") or {}
     tags = [t for skill in card.get("skills", []) for t in skill.get("tags", [])]
-    return " ".join([entry["agentId"], card.get("name", ""), card.get("description", ""), *tags]).lower()
+    return " ".join([entry["deviceName"], card.get("name", ""), card.get("description", ""), *tags]).lower()

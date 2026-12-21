@@ -2,7 +2,7 @@
 
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from a2a_protocol.auth import AgentKey, BearerAuth, TokenSource
-from a2a_protocol.auth.scopes import STANDARD_SCOPES, agent_scope
+from a2a_protocol.auth.scopes import STANDARD_SCOPES
 from a2a_protocol.server.hub import Hub, HubConfig, create_hub
 from a2a_protocol.server.sql import migrate
 
@@ -29,6 +29,7 @@ ALL_EXTENSIONS = ", ".join(
         "context-snapshot",
         "handoff",
         "groups",
+        "device",
     )
 )
 HEADERS = {"A2A-Version": "1.0", "A2A-Extensions": ALL_EXTENSIONS}
@@ -45,13 +46,23 @@ class Agent:
 class Env:
     hub: Hub
     http: httpx.AsyncClient
+    owners: dict[str, str] = field(default_factory=dict)
 
     async def agent(
-        self, agent_id: str, groups: set[str] | None = None, scopes: set[str] | None = None
+        self,
+        agent_id: str,
+        groups: set[str] | None = None,
+        scopes: set[str] | None = None,
+        owner: str = "tester",
     ) -> Agent:
+        """A device with ID and label `agent_id`, owned by `owner` (created on first use)."""
         key = AgentKey.generate(kid=agent_id)
-        granted = scopes if scopes is not None else STANDARD_SCOPES - {"admin"}
-        await self.hub.clients.register(agent_id, [key.public_jwk()], {*granted, agent_scope(agent_id)})
+        if owner not in self.owners:
+            self.owners[owner] = (await self.hub.devices.create_owner(owner))[0]["ownerId"]
+        granted = frozenset(scopes if scopes is not None else STANDARD_SCOPES - {"admin"})
+        await self.hub.devices.add_device(
+            self.owners[owner], agent_id, [key.public_jwk()], device_id=agent_id, scopes=granted
+        )
         await self.hub.directory.set_groups(agent_id, groups if groups is not None else {"all"})
         return Agent(
             agent_id, BearerAuth(TokenSource(key=key, token_url=f"{BASE}/oauth/token", http=self.http)), key

@@ -17,6 +17,7 @@ class RegisteredClient:
     jwks: tuple[dict[str, Any], ...]
     scopes: frozenset[str]
     disabled: bool = False
+    owner: str | None = None
 
 
 class ClientRegistry(Protocol):

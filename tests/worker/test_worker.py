@@ -124,5 +124,5 @@ async def test_inbox_mode_does_not_run_tasks(env: Env, tmp_path: Path) -> None:
         await anyio.sleep(0.3)
         stop.set()
 
-    seen = await env.call(me, "presence/Get", {"agentIds": ["vps.w"]})
+    seen = await env.call(me, "presence/Get", {"devices": ["vps.w"]})
     assert seen["presence"][0]["status"] == "away" and seen["presence"][0]["autoRun"] is False

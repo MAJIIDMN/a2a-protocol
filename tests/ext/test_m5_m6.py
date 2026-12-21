@@ -195,10 +195,12 @@ async def test_handoff_moves_ownership_and_routes_new_tasks(env: Env) -> None:
 
 async def test_group_send_fans_out_and_reports_status(env: Env) -> None:
     sender = await env.agent("laptop.s", groups={"all"})
+    vps_b = None
     for name in ("vps.a", "vps.b"):
-        await env.agent(name, groups={"vps", "all"})
+        vps_b = await env.agent(name, groups={"vps", "all"})
     await env.hub.groups.add_members("vps", ["laptop.s"])
     admin = await env.agent("hub.admin", groups=set(), scopes={"admin", "directory:read", "tasks:send"})
+    assert vps_b is not None
 
     listed = await env.call(sender, "groups/List")
     sent = await env.call(
@@ -210,7 +212,7 @@ async def test_group_send_fans_out_and_reports_status(env: Env) -> None:
         },
     )
     status = await env.call(sender, "groups/Status", {"groupSendId": sent["groupSendId"]})
-    b_items = (await env.call(await env.agent("vps.b", groups={"vps", "all"}), "inbox/Poll", {}))["items"]
+    b_items = (await env.call(vps_b, "inbox/Poll", {}))["items"]
     await env.call(admin, "groups/Update", {"groupId": "vps", "sendPolicy": "admins"})
     with pytest.raises(RpcError) as refused:
         await env.call(sender, "groups/Send", {"groupId": "vps", "message": {"parts": [{"text": "x"}]}})

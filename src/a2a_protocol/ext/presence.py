@@ -77,11 +77,11 @@ class Presence:
         for agent_id in agent_ids:
             row = found.get(agent_id)
             if row is None:
-                result.append({"agentId": agent_id, "status": "offline", "autoRun": False, "activeTasks": 0})
+                result.append({"deviceId": agent_id, "status": "offline", "autoRun": False, "activeTasks": 0})
                 continue
             status = self._status(row, now)
             item: dict[str, Any] = {
-                "agentId": agent_id,
+                "deviceId": agent_id,
                 "status": status,
                 "autoRun": row.auto_run,
                 "activeTasks": row.active_tasks if status != "offline" else 0,
@@ -94,27 +94,35 @@ class Presence:
         return result
 
     async def statuses(self, agent_ids: list[str]) -> dict[str, str]:
-        return {p["agentId"]: p["status"] for p in await self.get(agent_ids)}
+        return {p["deviceId"]: p["status"] for p in await self.get(agent_ids)}
 
     async def _visible(self, caller: Caller, names: list[str] | None) -> list[str]:
         if names is None:
             return await self._directory.visible_ids(caller)
         ids = []
         for name in names:
-            agent_id = await self._directory.resolve(str(name))
-            if agent_id is not None and await self._directory.can_see(caller, agent_id):
+            try:
+                agent_id = await self._directory.resolve(caller, str(name))
+            except ExtError:
+                continue
+            if agent_id is not None:
                 ids.append(agent_id)
         return ids
+
+    async def _named(self, caller: Caller, names: list[str] | None) -> list[dict[str, Any]]:
+        found = await self.get(await self._visible(caller, names))
+        labels = await self._directory.names([p["deviceId"] for p in found])
+        return [{**p, "deviceName": labels[p["deviceId"]]} for p in found]
 
     async def _heartbeat(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         fields = {k: params[k] for k in ("note", "autoRun", "activeTasks") if k in params}
         return await self.heartbeat(caller.agent_id, str(params.get("status", "online")), **fields)
 
     async def _get(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        return {"presence": await self.get(await self._visible(caller, list(params.get("agentIds", []))))}
+        return {"presence": await self._named(caller, list(params.get("devices", [])))}
 
     async def _watch(self, caller: Caller, params: dict[str, Any]) -> AsyncIterator[Event]:
-        names = params.get("agentIds")
+        names = params.get("devices")
         if isinstance(names, str):
             names = names.split(",")
 
@@ -122,9 +130,9 @@ class Presence:
             seen: dict[str, str] = {}
             while True:
                 # shortcut: polls the table every watch_interval; a notifier would cut latency on a busy hub.
-                for item in await self.get(await self._visible(caller, names)):
-                    if seen.get(item["agentId"]) != item["status"]:
-                        seen[item["agentId"]] = item["status"]
+                for item in await self._named(caller, names):
+                    if seen.get(item["deviceId"]) != item["status"]:
+                        seen[item["deviceId"]] = item["status"]
                         yield Event("presence", item)
                 await anyio.sleep(self._watch_interval)
 
@@ -133,7 +141,7 @@ class Presence:
     def extension(self) -> Extension:
         return Extension(
             uri=URI,
-            description="Online status of agents reachable through this hub",
+            description="Online status of devices reachable through this hub",
             params={
                 "heartbeatSeconds": self.heartbeat_seconds,
                 "offlineAfterMissed": self.offline_after_missed,

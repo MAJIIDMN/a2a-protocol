@@ -407,7 +407,10 @@ class _HostedPlugin(ServerPlugin):
             scopes=frozenset(auth.scopes if auth else ()),
             expires_at=0,
         )
-        target = await self._directory.resolve(str(state.get("target", "")))
+        try:
+            target = await self._directory.resolve(caller, str(state.get("target", "")))
+        except ExtError:
+            target = None  # an ambiguous label; hosted paths take a device ID
         message: Any = getattr(request.payload, "message", None)
         handoff = message.metadata.fields.get("handoff") if message is not None else None
         if handoff is not None and handoff.struct_value.fields["toContextOwner"].bool_value:

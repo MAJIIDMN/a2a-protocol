@@ -33,22 +33,15 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
     async def a2a_whoami() -> dict[str, Any]:
         """Your agent id, hub URL and presence."""
         c = client()
-        presence = await c.call("presence/Get", {"agentIds": [c.agent_id]})
+        presence = await c.call("presence/Get", {"devices": [c.agent_id]})
         return {"agentId": c.agent_id, "hub": c.hub, "presence": presence["presence"]}
 
     @server.tool()
-    async def a2a_agents(query: str = "", group: str = "") -> list[dict[str, Any]]:
-        """Agents you can reach, with presence. Filter by text or group."""
-        params = {k: v for k, v in {"query": query, "group": group}.items() if v}
-        entries = (await client().call("directory/List", params))["entries"]
+    async def a2a_agents(query: str = "") -> list[dict[str, Any]]:
+        """Devices you can reach, with presence. Filter by text."""
+        entries = (await client().call("directory/List", {"query": query} if query else {}))["entries"]
         return [
-            {
-                "agentId": e["agentId"],
-                "name": (e.get("card") or {}).get("name"),
-                "presence": e["presence"],
-                "groups": e["groups"],
-                "aliases": e["aliases"],
-            }
+            {"deviceId": e["deviceId"], "deviceName": e["deviceName"], "presence": e["presence"]}
             for e in entries
         ]
 

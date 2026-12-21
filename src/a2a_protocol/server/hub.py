@@ -1,4 +1,4 @@
-"""A complete hub: auth on SQL, the hub's own card, hosted agents and all eight extensions."""
+"""A complete hub: auth on SQL, the hub's own card, hosted devices and every extension."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from starlette.applications import Starlette
 from a2a_protocol.auth import AgentKey, AuthorizationServer, TokenVerifier
 from a2a_protocol.ext.approval import Approvals
 from a2a_protocol.ext.artifacts import ArtifactStore
+from a2a_protocol.ext.device import Devices
 from a2a_protocol.ext.directory import Directory
 from a2a_protocol.ext.groups import Groups
 from a2a_protocol.ext.handoff import Handoffs
@@ -68,6 +69,7 @@ class Hub:
     app: Starlette
     clients: SqlClientRegistry
     revocations: SqlRevocationList
+    devices: Devices
     directory: Directory
     presence: Presence
     inbox: Inbox
@@ -129,6 +131,7 @@ def create_hub(
     clients = SqlClientRegistry(engine)
     revocations = SqlRevocationList(engine)
     task_store = DatabaseTaskStore(engine)
+    devices = Devices(engine, base, revocations)
     directory = Directory(engine, base, config.signing_key)
     presence = Presence(engine, directory, heartbeat_seconds=config.presence_heartbeat_seconds)
     inbox = Inbox(
@@ -152,7 +155,7 @@ def create_hub(
     snapshots = Snapshots(engine, inbox)
     handoffs = Handoffs(engine, directory, inbox, snapshots)
     groups = Groups(engine, directory, inbox)
-    parts = (directory, presence, inbox, artifacts, approvals, snapshots, handoffs, groups)
+    parts = (devices, directory, presence, inbox, artifacts, approvals, snapshots, handoffs, groups)
     extensions = [part.extension() for part in parts] + (more_extensions or [])
     hub: Hub | None = None
 
@@ -207,6 +210,7 @@ def create_hub(
         app,
         clients,
         revocations,
+        devices,
         directory,
         presence,
         inbox,

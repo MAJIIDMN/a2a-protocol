@@ -12,7 +12,7 @@ import uvicorn
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from a2a_protocol.auth import AgentKey
-from a2a_protocol.auth.scopes import STANDARD_SCOPES, agent_scope
+from a2a_protocol.auth.scopes import STANDARD_SCOPES
 from a2a_protocol.client import HubClient
 from a2a_protocol.mcp import create_server
 from a2a_protocol.server.hub import Hub, HubConfig, create_hub
@@ -34,17 +34,26 @@ class Live:
     def __init__(self, hub: Hub, url: str, tmp: Path) -> None:
         self.hub, self.url, self.tmp = hub, url, tmp
         self.clients: list[HubClient] = []
+        self.owner = ""
 
     async def client(
         self, agent_id: str, scopes: set[str] | None = None, groups: set[str] | None = None
     ) -> HubClient:
         key = AgentKey.generate(kid=agent_id)
         granted = scopes if scopes is not None else STANDARD_SCOPES - {"admin", "approve"}
-        await self.hub.clients.register(agent_id, [key.public_jwk()], {*granted, agent_scope(agent_id)})
+        await self.device(agent_id, key, granted)
         await self.hub.directory.set_groups(agent_id, groups or {"all"})
         client = HubClient(self.url, key, httpx.AsyncClient(timeout=httpx.Timeout(10, read=None)))
         self.clients.append(client)
         return client
+
+    async def device(self, agent_id: str, key: AgentKey, scopes: set[str]) -> None:
+        """Registers `agent_id` as a device (ID and label alike) of one test owner."""
+        if not self.owner:
+            self.owner = (await self.hub.devices.create_owner("tester"))[0]["ownerId"]
+        await self.hub.devices.add_device(
+            self.owner, agent_id, [key.public_jwk()], device_id=agent_id, scopes=frozenset(scopes)
+        )
 
     def worker(self, client: HubClient, **policy: object) -> Worker:
         config = WorkerConfig(
@@ -113,9 +122,9 @@ async def test_laptop_delegates_to_an_auto_run_vps_worker_over_the_stream(live: 
         card = await laptop.card("vps.job-hunt")
         task = await laptop.send("vps.job-hunt", "summarize the repo")
         done = await wait_state(laptop, "vps.job-hunt", task["id"], "TASK_STATE_COMPLETED")
-        presence = await laptop.call("presence/Get", {"agentIds": ["vps.job-hunt"]})
+        presence = await laptop.call("presence/Get", {"devices": ["vps.job-hunt"]})
         stop.set()
-    assert card.name == "vps.job-hunt"
+    assert card.name == "tester.vps.job-hunt"
     assert done["artifacts"][0]["parts"][0]["text"] == "done: summarize the repo (resumed=False)"
     assert presence["presence"][0]["autoRun"] is True
 
@@ -200,9 +209,7 @@ async def test_hook_speaks_only_when_something_new_waits(
 
     a = await live.client("laptop.a")
     key = AgentKey.generate(kid="vps.b")
-    await live.hub.clients.register(
-        "vps.b", [key.public_jwk()], {*STANDARD_SCOPES - {"admin"}, agent_scope("vps.b")}
-    )
+    await live.device("vps.b", key, STANDARD_SCOPES - {"admin"})
     await live.hub.directory.set_groups("vps.b", {"all"})
     key.save(tmp_path / "b.pem")
     config = tmp_path / "config.yaml"

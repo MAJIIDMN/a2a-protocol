@@ -86,7 +86,7 @@ class AuthorizationServer:
 
         client = await self._authenticate(assertion, form.get("client_id"))
         scopes = self._grant_scopes(client.scopes, form.get("scope"))
-        return self._mint(client.agent_id, scopes)
+        return self._mint(client.agent_id, scopes, client.owner)
 
     async def _authenticate(self, assertion: str, client_id: str | None) -> RegisteredClient:
         try:
@@ -147,19 +147,23 @@ class AuthorizationServer:
             raise OAuthError("invalid_scope", f"not registered for: {' '.join(sorted(extra))}")
         return sorted(wanted)
 
-    def _mint(self, agent_id: str, scopes: list[str]) -> TokenResponse:
-        now = int(self._clock())
+    def _mint(self, agent_id: str, scopes: list[str], owner: str | None = None) -> TokenResponse:
+        issued = self._clock()
+        now = int(issued)
         scope = " ".join(scopes)
-        claims = {
+        claims: dict[str, Any] = {
             "iss": self.issuer,
             "sub": agent_id,
             "aud": self.audience,
             "client_id": agent_id,
             "scope": scope,
-            "iat": now,
+            # Not rounded, so a token issued just after a key revocation outlives that second's cutoff.
+            "iat": issued,
             "exp": now + self._ttl,
             "jti": str(uuid.uuid4()),
         }
+        if owner is not None:
+            claims["owner"] = owner
         token = jwt.encode(
             claims,
             self._key.private_key,
