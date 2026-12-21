@@ -314,7 +314,7 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(local=lambda a: _print(anyio.run(_enroll, a)))
 
     s = sub.add_parser("setup", help="connect a coding agent to the hub as its own device")
-    s.add_argument("harness", choices=setup.HARNESSES)
+    s.add_argument("harness", choices=setup.HARNESSES, help="the coding agent to connect")
     s.add_argument(
         "--invite",
         "--code",
@@ -339,182 +339,214 @@ def parser() -> argparse.ArgumentParser:
         run=_whoami
     )
     s = sub.add_parser("devices", help="devices you can reach")
-    s.add_argument("--query")
+    s.add_argument("--query", help="only devices whose name contains this text")
     s.set_defaults(run=_devices)
 
     dev = sub.add_parser("device", help="manage your own devices").add_subparsers(dest="op", required=True)
     dev.add_parser("add", help="issue a one-time invite link for a new device").set_defaults(
         run=linked(rpc("device/IssueEnrollmentCode"), "enroll")
     )
-    s = dev.add_parser("list")
-    s.add_argument("--all", dest="include_disabled", action="store_const", const=True)
+    s = dev.add_parser("list", help="your owner's devices")
+    s.add_argument("--all", dest="include_disabled", action="store_const", const=True, help="disabled too")
     s.set_defaults(run=rpc("device/List", includeDisabled="include_disabled"))
-    s = dev.add_parser("rename")
-    s.add_argument("device")
-    s.add_argument("label")
+    s = dev.add_parser("rename", help="give one of your devices a new label")
+    s.add_argument("device", help="device ID or name")
+    s.add_argument("label", help="new label, for example laptop-claude")
     s.set_defaults(run=rpc("device/Rename", device="device", label="label"))
-    s = dev.add_parser("disable")
-    s.add_argument("device")
+    s = dev.add_parser("disable", help="switch off one of your devices for good; its tokens stop working")
+    s.add_argument("device", help="device ID or name")
     s.set_defaults(run=rpc("device/Disable", device="device"))
 
     ses = sub.add_parser("session", help="create, join and manage sessions").add_subparsers(
         dest="op", required=True
     )
-    s = ses.add_parser("list")
+    s = ses.add_parser("list", help="sessions this device is in")
     s.add_argument("--all", dest="include_archived", action="store_const", const=True, help="archived too")
     s.set_defaults(run=rpc("session/List", includeArchived="include_archived"))
-    s = ses.add_parser("create")
-    s.add_argument("slug")
+    s = ses.add_parser("create", help="create a session this device owns; prints its join link")
+    s.add_argument("slug", help="short name; the session becomes <your handle>/<slug>")
     s.set_defaults(run=linked(rpc("session/Create", slug="slug"), "join"))
-    s = ses.add_parser("join")
+    s = ses.add_parser("join", help="join a session with the link its owner gave you")
     s.add_argument("code", help="join link (https://HUB/join#CODE) or join code")
     s.set_defaults(run=_session_join)
     s = ses.add_parser("use", help="map this folder to a session")
-    s.add_argument("name")
+    s.add_argument("name", help="session name, for example alice/website")
     s.set_defaults(run=_session_use)
-    for op, method in (("show", "Get"), ("leave", "Leave"), ("members", "Members")):
-        s = ses.add_parser(op)
-        s.add_argument("session", nargs="?")
+    for op, method, text in (
+        ("show", "Get", "one session: name, owner device, your role"),
+        ("leave", "Leave", "leave a session (the owner device transfers it first)"),
+        ("members", "Members", "who is in a session; the owner device also sees code expiry and revocations"),
+    ):
+        s = ses.add_parser(op, help=text)
+        s.add_argument("session", nargs="?", help="name or ID (default: this folder's session)")
         s.set_defaults(run=rpc(f"session/{method}", session="session"))
     s = ses.add_parser("code", help="show the join code's expiry, or make a new code (owner device)")
-    s.add_argument("session", nargs="?")
-    s.add_argument("--rotate", action="store_const", const=True)
+    s.add_argument("session", nargs="?", help="name or ID (default: this folder's session)")
+    s.add_argument(
+        "--rotate", action="store_const", const=True, help="make a new code; the old one stops working"
+    )
     s.add_argument("--expires", type=int, help="seconds the new code lives")
     s.set_defaults(
         run=linked(
             rpc("session/Code", session="session", rotate="rotate", expiresInSeconds="expires"), "join"
         )
     )
-    for op, method, arg in (
-        ("revoke", "Revoke", "device"),
-        ("transfer", "Transfer", "device"),
-        ("rename", "Rename", "slug"),
+    for op, method, arg, text, arg_text in (
+        (
+            "revoke",
+            "Revoke",
+            "device",
+            "remove a member and cut it off at once (owner device)",
+            "device ID or name",
+        ),
+        (
+            "transfer",
+            "Transfer",
+            "device",
+            "make another member the owner device (owner device)",
+            "device ID or name",
+        ),
+        ("rename", "Rename", "slug", "give the session a new slug; its ID stays (owner device)", "new slug"),
     ):
-        s = ses.add_parser(op)
-        s.add_argument(arg)
-        s.add_argument("--session")
+        s = ses.add_parser(op, help=text)
+        s.add_argument(arg, help=arg_text)
+        s.add_argument("--session", help="name or ID (default: this folder's session)")
         s.set_defaults(run=rpc(f"session/{method}", session="session", **{arg: arg}))
 
     s = ses.add_parser("archive", help="archive a session nobody should use, or --restore it (owner device)")
-    s.add_argument("session", nargs="?")
-    s.add_argument("--restore", action="store_const", const=True)
+    s.add_argument(
+        "session", nargs="?", help="name or ID (default: this folder's session; required with --restore)"
+    )
+    s.add_argument(
+        "--restore", action="store_const", const=True, help="make an archived session usable again"
+    )
     s.set_defaults(run=_session_archive)
 
     bud = sub.add_parser("budget", help="daily budgets of devices in a session").add_subparsers(
         dest="op", required=True
     )
     s = bud.add_parser("show", help="limit, used today and remaining (default: this device)")
-    s.add_argument("--device")
-    s.add_argument("--session")
+    s.add_argument("--device", help="device ID or name (default: this device)")
+    s.add_argument("--session", help="name or ID (default: this folder's session)")
     s.set_defaults(run=rpc("budget/Get", device="device", session="session"))
     s = bud.add_parser("set", help="set a device's daily limit in units (runs); 'none' removes it")
     s.add_argument("units", type=lambda v: None if v == "none" else int(v), help="units per day, or none")
-    s.add_argument("--device")
-    s.add_argument("--session")
+    s.add_argument("--device", help="device ID or name (default: this device)")
+    s.add_argument("--session", help="name or ID (default: this folder's session)")
     s.set_defaults(run=_budget_set)
 
     sch = sub.add_parser("schedule", help="tasks the hub sends later or on an interval").add_subparsers(
         dest="op", required=True
     )
     s = sch.add_parser("add", help="send TEXT to device TO at --at, every --every, or both")
-    s.add_argument("to")
-    s.add_argument("text")
+    s.add_argument("to", help="device ID or name in the session")
+    s.add_argument("text", help="the task the hub sends each time")
     s.add_argument("--every", type=seconds, help="interval: 3600, 30m, 6h, 1d (at least 5m)")
     s.add_argument("--at", help="first run, RFC 3339 (default: one interval from now)")
-    s.add_argument("--session")
+    s.add_argument("--session", help="name or ID (default: this folder's session)")
     s.set_defaults(
         run=rpc("schedule/Create", to="to", text="text", intervalSeconds="every", at="at", session="session")
     )
-    s = sch.add_parser("list")
-    s.add_argument("--session")
+    s = sch.add_parser("list", help="schedules this device made or receives")
+    s.add_argument("--session", help="only this session")
     s.add_argument("--all", dest="include_ended", action="store_const", const=True, help="ended ones too")
     s.set_defaults(run=_schedule_list)
-    s = sch.add_parser("delete")
-    s.add_argument("schedule_id")
+    s = sch.add_parser("delete", help="stop a schedule this device made or receives")
+    s.add_argument("schedule_id", help="scheduleId from a2a schedule list")
     s.set_defaults(run=rpc("schedule/Delete", scheduleId="schedule_id"))
 
     s = sub.add_parser("doctor", help="check the config, key, hub, session and agent setup")
     s.set_defaults(local=lambda a: sys.exit(doctor.run(Path(a.config).expanduser())))
 
     s = sub.add_parser("send", help="send a task to a device in the current session")
-    s.add_argument("to")
-    s.add_argument("text")
-    s.add_argument("--session")
-    s.add_argument("--task")
+    s.add_argument("to", help="device ID, name (alice.vps-claude) or label")
+    s.add_argument("text", help="the task")
+    s.add_argument("--session", help="name or ID (default: this folder's session)")
+    s.add_argument("--task", help="answer this task, which waits for input")
     s.add_argument("--wait", type=float, default=0, help="seconds to wait for an end state")
     s.set_defaults(run=_send)
 
     s = sub.add_parser("task", help="show a task you sent")
-    s.add_argument("to")
-    s.add_argument("task_id")
+    s.add_argument("to", help="the device you sent it to")
+    s.add_argument("task_id", help="id printed by a2a send")
     s.set_defaults(run=_task)
 
     s = sub.add_parser("inbox", help="items waiting for this device")
-    s.add_argument("--limit", type=int, default=20)
-    s.add_argument("--session")
+    s.add_argument("--limit", type=int, default=20, help="most items to show (default: 20)")
+    s.add_argument("--session", help="only this session")
     s.set_defaults(run=_inbox)
 
-    s = sub.add_parser("ack")
-    s.add_argument("item_ids", nargs="+")
+    s = sub.add_parser("ack", help="claim inbox items so they are not delivered again")
+    s.add_argument("item_ids", nargs="+", help="item IDs from a2a inbox")
     s.set_defaults(run=_ack)
 
     s = sub.add_parser("reply", help="answer a task from your inbox")
-    s.add_argument("task_id")
-    s.add_argument("text")
+    s.add_argument("task_id", help="taskId from a2a inbox")
+    s.add_argument("text", help="the answer")
     s.add_argument(
-        "--state", default="completed", choices=["working", "completed", "failed", "input_required"]
+        "--state",
+        default="completed",
+        choices=["working", "completed", "failed", "input_required"],
+        help="task state after the answer (default: completed)",
     )
     s.set_defaults(run=_reply)
 
-    s = sub.add_parser("approvals")
-    s.add_argument("--state", default="pending", choices=["pending", "decided", "expired"])
+    s = sub.add_parser("approvals", help="approval requests from your devices, plus grant suggestions")
+    s.add_argument(
+        "--state", default="pending", choices=["pending", "decided", "expired"], help="default: pending"
+    )
     s.set_defaults(run=_approvals)
 
     for decision in ("approve", "reject"):
-        s = sub.add_parser(decision)
-        s.add_argument("request_id")
-        s.add_argument("--note", default="")
+        s = sub.add_parser(decision, help=f"{decision} a request from a2a approvals")
+        s.add_argument("request_id", help="requestId from a2a approvals")
+        s.add_argument("--note", default="", help="a note the requesting device sees")
         s.set_defaults(run=_decide, decision=decision)
 
     s = sub.add_parser("grants", help="auto-approve grants on your devices")
-    s.add_argument("--session")
-    s.add_argument("--device")
-    s.add_argument("--state", choices=["active", "revoked", "expired"])
-    s.add_argument("--history", action="store_true")
+    s.add_argument("--session", help="only grants in this session")
+    s.add_argument("--device", help="only grants for this device")
+    s.add_argument("--state", choices=["active", "revoked", "expired"], help="only grants in this state")
+    s.add_argument("--history", action="store_true", help="include when each grant was used")
     s.set_defaults(run=_grants)
     grant = sub.add_parser("grant", help="let a device run an action without asking").add_subparsers(
         dest="op", required=True
     )
-    s = grant.add_parser("add")
-    s.add_argument("device")
+    s = grant.add_parser("add", help="let one of your devices run one action in a session without asking")
+    s.add_argument("device", help="device ID or name")
     s.add_argument("action", help="for example git.push")
-    s.add_argument("--session")
+    s.add_argument("--session", help="name or ID (default: this folder's session)")
     s.add_argument("--expires", type=int, help="seconds the grant lives")
     s.set_defaults(run=_grant)
-    s = grant.add_parser("revoke")
-    s.add_argument("grant_id")
+    s = grant.add_parser("revoke", help="end a grant at once")
+    s.add_argument("grant_id", help="grantId from a2a grants")
     s.set_defaults(run=rpc("approval/RevokeGrant", grantId="grant_id"))
 
     snap = sub.add_parser("snapshot", help="save or read session snapshots").add_subparsers(
         dest="op", required=True
     )
-    s = snap.add_parser("save")
-    s.add_argument("file")
-    s.add_argument("--session")
-    s.add_argument("--parent", type=int)
-    s.add_argument("--title")
-    s.add_argument("--reason", default="manual", choices=["session-end", "handoff", "manual", "import"])
+    s = snap.add_parser("save", help="save a markdown file as the session's next snapshot version")
+    s.add_argument("file", help="markdown file: goal, current state, decisions, open items, pointers")
+    s.add_argument("--session", help="name or ID (default: this folder's session)")
+    s.add_argument("--parent", type=int, help="the latest version, so a newer save is not overwritten")
+    s.add_argument("--title", help="a title to find it by later")
+    s.add_argument(
+        "--reason",
+        default="manual",
+        choices=["session-end", "handoff", "manual", "import"],
+        help="why it was saved (default: manual)",
+    )
     s.set_defaults(run=_snapshot_save)
-    s = snap.add_parser("latest")
-    s.add_argument("--session")
-    s.add_argument("--title")
+    s = snap.add_parser("latest", help="the session's latest snapshot")
+    s.add_argument("--session", help="name or ID (default: this folder's session)")
+    s.add_argument("--title", help="the latest snapshot with this title, from any of your sessions")
     s.add_argument("--markdown", action="store_true", help="print only the markdown")
     s.set_defaults(run=_snapshot_latest)
 
     s = sub.add_parser("upload", help="upload a file to the hub's artifact store")
-    s.add_argument("file")
-    s.add_argument("--session")
-    s.add_argument("--media-type", default="application/octet-stream")
+    s.add_argument("file", help="file up to 50 MB")
+    s.add_argument("--session", help="name or ID (default: this folder's session)")
+    s.add_argument("--media-type", default="application/octet-stream", help="for example text/markdown")
     s.set_defaults(run=_upload)
 
     s = sub.add_parser("worker", help="run the unattended worker for one device")
@@ -524,7 +556,7 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("mcp", help="serve the MCP bridge on stdio").set_defaults(local=lambda a: _mcp())
 
     s = sub.add_parser("hook", help="Claude Code hook: print what waits in the hub")
-    s.add_argument("--event", default="UserPromptSubmit")
+    s.add_argument("--event", default="UserPromptSubmit", help="the hook event Claude Code runs it for")
     s.set_defaults(run=_hook, quiet=True)
     return p
 

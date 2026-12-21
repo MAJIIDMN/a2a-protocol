@@ -119,41 +119,52 @@ def parser() -> argparse.ArgumentParser:
     sub.add_parser("init", help="create the signing key and file secret, then migrate")
 
     owner = sub.add_parser("owner", help="people who own devices").add_subparsers(dest="op", required=True)
-    s = owner.add_parser("create", help="create an owner and print the first device's enrollment code")
-    s.add_argument("handle")
+    s = owner.add_parser("create", help="create an owner and print the invite link for their first device")
+    s.add_argument("handle", help="short lowercase name, the first part of device and session names")
     s.set_defaults(run=_owner_create)
-    owner.add_parser("list").set_defaults(run=_owner_list)
-    s = owner.add_parser("disable")
-    s.add_argument("handle")
+    owner.add_parser("list", help="every owner and whether it is disabled").set_defaults(run=_owner_list)
+    s = owner.add_parser("disable", help="switch off an owner and all their devices")
+    s.add_argument("handle", help="the owner's handle")
     s.set_defaults(run=_owner_disable)
-    s = owner.add_parser("code", help="a new enrollment code for an owner")
-    s.add_argument("handle")
+    s = owner.add_parser("code", help="a new invite link for an owner who has no working device left")
+    s.add_argument("handle", help="the owner's handle")
     s.set_defaults(run=_owner_code)
 
-    device = sub.add_parser("device").add_subparsers(dest="op", required=True)
-    device.add_parser("list").set_defaults(run=_device_list)
-    s = device.add_parser("disable")
-    s.add_argument("device_id")
+    device = sub.add_parser("device", help="every owner's devices").add_subparsers(dest="op", required=True)
+    device.add_parser("list", help="every device with its owner and state").set_defaults(run=_device_list)
+    s = device.add_parser(
+        "disable", help="switch off a device; its sessions move to another device of the owner"
+    )
+    s.add_argument("device_id", help="the device ID (dev_...)")
     s.set_defaults(run=_device_disable)
 
-    s = sub.add_parser("key").add_subparsers(dest="op", required=True).add_parser("revoke")
-    s.add_argument("device_id")
+    keys = sub.add_parser("key", help="device keys").add_subparsers(dest="op", required=True)
+    s = keys.add_parser("revoke", help="stop a device key at once, for a lost or leaked key")
+    s.add_argument("device_id", help="the device ID (dev_...)")
     s.add_argument("kid", nargs="?", help="default: the device ID, the kid every device key has")
     s.set_defaults(run=_key_revoke)
 
-    s = sub.add_parser("token").add_subparsers(dest="op", required=True).add_parser("revoke")
-    s.add_argument("jti")
+    tokens = sub.add_parser("token", help="access tokens").add_subparsers(dest="op", required=True)
+    s = tokens.add_parser("revoke", help="stop one access token before it expires")
+    s.add_argument("jti", help="the token's jti claim")
     s.add_argument("--expires-at", type=float, required=True, help="the token's exp claim")
     s.set_defaults(run=_token_revoke)
 
-    session = sub.add_parser("session").add_subparsers(dest="op", required=True)
-    session.add_parser("list").set_defaults(run=_session_list)
+    session = sub.add_parser("session", help="every owner's sessions").add_subparsers(
+        dest="op", required=True
+    )
+    session.add_parser("list", help="every session with its owner and archive state").set_defaults(
+        run=_session_list
+    )
     s = session.add_parser("transfer", help="give a session whose owner device is gone to a member")
-    s.add_argument("session_id")
-    s.add_argument("device_id")
+    s.add_argument("session_id", help="the session ID (ses_...)")
+    s.add_argument("device_id", help="a member device to become the owner device")
     s.set_defaults(run=_session_transfer)
 
-    s = sub.add_parser("retention").add_subparsers(dest="op", required=True).add_parser("run")
+    retention = sub.add_parser("retention", help="old data").add_subparsers(dest="op", required=True)
+    s = retention.add_parser(
+        "run", help="expire approvals and offers, purge old items and files, fire due schedules"
+    )
     s.set_defaults(run=_retention_run)
 
     return p
