@@ -40,7 +40,7 @@ A snapshot is a core `Artifact`:
       "version": 3,
       "parentVersion": 2,
       "author": "dev_…",
-      "authorName": "majiid.laptop",
+      "authorName": "alice.laptop",
       "createdAt": "RFC 3339",
       "reason": "session-end | handoff | manual | import",
       "title": "job-hunt"

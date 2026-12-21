@@ -28,9 +28,9 @@ On the hub card:
 ```json
 DirectoryEntry {
   "deviceId": "dev_3pq8r6n2ck5d",
-  "deviceName": "majiid.laptop",
+  "deviceName": "alice.laptop",
   "ownerId": "own_7k2m9q4xw3ab",
-  "ownerHandle": "majiid",
+  "ownerHandle": "alice",
   "card": { core AgentCard },
   "cardUrl": "https://hub.example.com/agents/dev_3pq8r6n2ck5d/.well-known/agent-card.json",
   "hosted": true,

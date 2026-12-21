@@ -6,7 +6,7 @@
 
 ## Purpose
 
-A session is a topic that devices work on together, such as `majiid/job-hunt`. It is the A2A
+A session is a topic that devices work on together, such as `alice/job-hunt`. It is the A2A
 context: the session ID is the `contextId` of every task in it. Devices join with a join code,
 and the device that owns the session decides who stays in.
 
@@ -31,9 +31,9 @@ On the hub card:
 ```json
 Session {
   "sessionId": "ses_x4f7h2m9a6tv",
-  "sessionName": "majiid/job-hunt",
+  "sessionName": "alice/job-hunt",
   "ownerDeviceId": "dev_…",
-  "ownerDeviceName": "majiid.laptop",
+  "ownerDeviceName": "alice.laptop",
   "role": "owner | member",          // the caller's role
   "createdAt": "RFC 3339",
   "joinedAt": "RFC 3339"              // when the caller joined
@@ -170,7 +170,7 @@ The access recap of a session.
 - Request: `{ "session": "ID or name", "device": "ID or name" }`
 - Response: `Session`
 - The target must be a member. The name's handle follows the new owner device's owner
-  (`majiid/notes` becomes `budi/notes`); if that owner already has a session with the slug, the
+  (`alice/notes` becomes `budi/notes`); if that owner already has a session with the slug, the
   transfer fails with 4284 and the session must be renamed first.
 
 ## Errors

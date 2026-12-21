@@ -28,9 +28,9 @@ On the hub card:
 ```json
 Device {
   "deviceId": "dev_3pq8r6n2ck5d",
-  "deviceName": "majiid.laptop",
+  "deviceName": "alice.laptop",
   "ownerId": "own_7k2m9q4xw3ab",
-  "ownerHandle": "majiid",
+  "ownerHandle": "alice",
   "enrolledAt": "RFC 3339",
   "enrolledBy": "dev_… | admin",
   "disabled": false,

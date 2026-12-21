@@ -38,7 +38,7 @@ Names are labels for people. They map to IDs and can be renamed.
 
 | Object | Form | Rule | Unique |
 |---|---|---|---|
-| Owner handle | `majiid` | `[a-z][a-z0-9-]{1,31}` | on the hub |
+| Owner handle | `alice` | `[a-z][a-z0-9-]{1,31}` | on the hub |
 | Device name | `<handle>.<label>` | label `[a-z0-9][a-z0-9.-]{0,62}`, may contain dots (`budi.laptop.kantor`) | label per owner |
 | Session name | `<handle>/<slug>` | slug `[a-z0-9][a-z0-9-]{0,62}` | slug per owner |
 
@@ -51,7 +51,7 @@ Every method that takes a device or session accepts an ID or a name. The hub res
 among objects the caller can see (see [Visibility](#visibility)):
 
 1. A value with an ID prefix (`dev_`, `ses_`) is looked up as an ID.
-2. A full name (`majiid.laptop`, `majiid/job-hunt`) is looked up as a name.
+2. A full name (`alice.laptop`, `alice/job-hunt`) is looked up as a name.
 3. A short name, the label or slug alone (`laptop`, `job-hunt`), matches visible objects with that
    label or slug. One match resolves. More than one match fails with error `4010`, whose `data`
    lists the candidates as `[{"id", "name"}]`. The caller retries with a full name or an ID.
@@ -59,7 +59,7 @@ among objects the caller can see (see [Visibility](#visibility)):
 An object that does not exist and one the caller cannot see give the same "not found" error, so
 names and IDs cannot be probed.
 
-Responses always return both: `"deviceId": "dev_…", "deviceName": "majiid.laptop"`.
+Responses always return both: `"deviceId": "dev_…", "deviceName": "alice.laptop"`.
 
 ## Owners
 
@@ -103,9 +103,9 @@ Response `201`:
 ```json
 {
   "deviceId": "dev_3pq8r6n2ck5d",
-  "deviceName": "majiid.laptop",
+  "deviceName": "alice.laptop",
   "ownerId": "own_7k2m9q4xw3ab",
-  "ownerHandle": "majiid",
+  "ownerHandle": "alice",
   "hubUrl": "https://hub.example.com",
   "tokenEndpoint": "https://hub.example.com/oauth/token"
 }

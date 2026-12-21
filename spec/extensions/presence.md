@@ -27,7 +27,7 @@ On the hub card:
 ```json
 Presence {
   "deviceId": "dev_…",
-  "deviceName": "majiid.vps",
+  "deviceName": "alice.vps",
   "status": "online | busy | away | offline",
   "note": "string?",             // short, e.g. "running tests"
   "autoRun": true,               // the device's worker starts tasks without a human

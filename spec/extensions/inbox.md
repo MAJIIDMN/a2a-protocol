@@ -75,9 +75,9 @@ InboxItem {
   "kind": "message | cancel | event",
   "taskId": "string",
   "contextId": "ses_…",                 // the session
-  "sessionName": "majiid/job-hunt",
+  "sessionName": "alice/job-hunt",
   "from": "dev_…",
-  "fromName": "majiid.vps",
+  "fromName": "alice.vps",
   "message": { core Message },          // kind = message
   "event": { "type": "string", "data": {} },  // kind = event (e.g. context.snapshot.created)
   "createdAt": "RFC 3339",
@@ -157,7 +157,7 @@ Pending item counts per session, for start-up hooks.
   ```json
   {
     "sessions": [
-      { "sessionId": "ses_…", "sessionName": "majiid/job-hunt", "pending": 2, "oldestCreatedAt": "RFC 3339" }
+      { "sessionId": "ses_…", "sessionName": "alice/job-hunt", "pending": 2, "oldestCreatedAt": "RFC 3339" }
     ]
   }
   ```
@@ -191,14 +191,14 @@ Pending item counts per session, for start-up hooks.
 ```http
 GET /ext/inbox/subscribe HTTP/1.1
 Host: hub.example.com
-Authorization: Bearer <token for majiid.laptop>
+Authorization: Bearer <token for alice.laptop>
 A2A-Version: 1.0
 A2A-Extensions: https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1
 Accept: text/event-stream
 
 id: 01JF8Z...
 event: item
-data: {"itemId":"01JF8Z...","kind":"message","taskId":"t-41","contextId":"ses_x4f7h2m9a6tv","sessionName":"majiid/job-hunt","from":"dev_9w2k4m7p3q8r","fromName":"majiid.vps","message":{...},"createdAt":"2026-12-20T13:01:00Z","deliveryAttempt":1}
+data: {"itemId":"01JF8Z...","kind":"message","taskId":"t-41","contextId":"ses_x4f7h2m9a6tv","sessionName":"alice/job-hunt","from":"dev_9w2k4m7p3q8r","fromName":"alice.vps","message":{...},"createdAt":"2026-12-20T13:01:00Z","deliveryAttempt":1}
 
 : ping
 ```

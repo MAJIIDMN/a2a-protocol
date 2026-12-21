@@ -109,12 +109,12 @@ creates one from a suggestion.
 Grant {
   "grantId": "grt_b8d3k5w2q7ny",
   "sessionId": "ses_…",
-  "sessionName": "majiid/job-hunt",
+  "sessionName": "alice/job-hunt",
   "deviceId": "dev_…",               // the device whose action is approved
-  "deviceName": "majiid.vps",
+  "deviceName": "alice.vps",
   "action": "git.push",
   "grantedBy": "dev_…",
-  "grantedByName": "majiid.laptop",
+  "grantedByName": "alice.laptop",
   "grantedAt": "RFC 3339",
   "expiresAt": "RFC 3339 | null",
   "expiresSoon": false,              // true when expiresAt is less than 24 hours away
