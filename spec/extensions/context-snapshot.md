@@ -2,13 +2,13 @@
 
 - **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/context-snapshot/v1`
 - **Kind:** profile + method
-- **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
+- **Status:** draft for v0.2.0 (v1 approved 2026-12-20; v0.2 scopes snapshots to sessions)
 
 ## Purpose
 
-A long-running piece of work (a "session") has state that is not code: the goal, decisions made,
-what is done, what is open. This extension stores that state as a versioned **snapshot** attached
-to the work's `contextId`, so another agent on another machine can continue from it. Snapshots
+A session has state that is not code: the goal, decisions made, what is done, what is open. This
+extension stores that state as a versioned **snapshot** attached to the session (its `contextId`),
+so another device can continue from it. Snapshots
 are A2A artifacts; nothing outside the core data model is invented.
 
 Project rules that should live with the code (build commands, conventions) belong in the repo's
@@ -36,10 +36,11 @@ A snapshot is a core `Artifact`:
   "parts": [ { "text": "# Session: job-hunt\n...", "mediaType": "text/markdown" } ],
   "metadata": {
     "contextSnapshot": {
-      "contextId": "string",
+      "contextId": "ses_…",
       "version": 3,
       "parentVersion": 2,
-      "author": "laptop.job-hunt",
+      "author": "dev_…",
+      "authorName": "majiid.laptop",
       "createdAt": "RFC 3339",
       "reason": "session-end | handoff | manual | import",
       "title": "job-hunt"
@@ -66,13 +67,13 @@ Saves a new version.
   Otherwise the hub rejects the save with 4161 and returns the latest version so the caller can
   merge. This stops two agents from silently overwriting each other.
 - Response: the stored snapshot `Artifact`.
-- Effect: participants of the context subscribed to events receive an inbox item or push
-  notification of type `context.snapshot.created` with `{contextId, version, author}`.
+- Effect: the other members of the session receive an inbox item or push notification of type
+  `context.snapshot.created` with `{contextId, version, author}`.
 
 ### `context/Latest`
 
-- Request: `{ "contextId": "string" }` or `{ "title": "string" }` (latest context with that title
-  the caller can see)
+- Request: `{ "contextId": "ID or session name" }` or `{ "title": "string" }` (latest snapshot
+  with that title in any session the caller is a member of)
 - Response: the snapshot `Artifact`, or error 4160.
 
 ### `context/History`
@@ -97,6 +98,7 @@ Saves a new version.
 ## Security
 
 - Scopes: `tasks:read` to read, `tasks:send` to save.
-- Only participants of the context can read or write its snapshots.
+- Only members of the session can read or write its snapshots. A revoked member loses access at
+  once; snapshots it wrote stay in the history.
 - Hubs SHOULD scan snapshots for obvious secrets (private key headers, common token prefixes)
   and reject them with error 4163.

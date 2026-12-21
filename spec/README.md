@@ -1,14 +1,20 @@
 # a2a-protocol extension specifications
 
-Status: **v1, approved 2026-12-20; may change until v0.1.0 ships**.
+Status: **draft for v0.2.0**. v0.1.x implements the v1 documents approved on 2026-12-20; v0.2
+replaces per-project agents with owners, devices and sessions.
 
 These documents define the extensions that `a2a-protocol` adds to
 [A2A v1.0.1](https://a2a-protocol.org/latest/specification/). The core protocol is not changed:
 everything here follows the rules in the A2A
 [extensions topic](https://a2a-protocol.org/latest/topics/extensions/).
 
+Start with [identity.md](identity.md): owners, devices, IDs, names, enrollment, tokens and
+visibility. Every extension builds on it.
+
 | Extension | URI | Kind | Document |
 |---|---|---|---|
+| device | `https://github.com/MAJIIDMN/a2a-protocol/ext/device/v1` | method | [device.md](extensions/device.md) |
+| session | `https://github.com/MAJIIDMN/a2a-protocol/ext/session/v1` | profile + method | [session.md](extensions/session.md) |
 | inbox | `https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1` | method | [inbox.md](extensions/inbox.md) |
 | directory | `https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1` | method + data | [directory.md](extensions/directory.md) |
 | approval | `https://github.com/MAJIIDMN/a2a-protocol/ext/approval/v1` | profile + method | [approval.md](extensions/approval.md) |
@@ -16,7 +22,8 @@ everything here follows the rules in the A2A
 | presence | `https://github.com/MAJIIDMN/a2a-protocol/ext/presence/v1` | method + data | [presence.md](extensions/presence.md) |
 | handoff | `https://github.com/MAJIIDMN/a2a-protocol/ext/handoff/v1` | profile + method | [handoff.md](extensions/handoff.md) |
 | artifact-store | `https://github.com/MAJIIDMN/a2a-protocol/ext/artifact-store/v1` | method | [artifact-store.md](extensions/artifact-store.md) |
-| groups | `https://github.com/MAJIIDMN/a2a-protocol/ext/groups/v1` | method | [groups.md](extensions/groups.md) |
+
+The v0.1 `groups` extension is removed in v0.2: sessions decide who sees whom.
 
 Phase 2 (not specified yet): `schedule`, `budget`.
 
@@ -53,7 +60,10 @@ So:
   (for example `POST /ext/inbox/poll`), with the same request and response bodies as the
   JSON-RPC `params` and `result`. Streaming methods use SSE on the same path.
 - Request and response field names are camelCase, as in the core JSON binding.
-- Timestamps are RFC 3339 strings in UTC. Ids are opaque strings (UUIDv7 recommended).
+- Timestamps are RFC 3339 strings in UTC. Owner, device, session and grant IDs follow
+  [identity.md](identity.md#ids); other IDs are opaque strings (UUIDv7 recommended).
+- A field that names a device or session accepts an ID or a name, resolved as in
+  [identity.md](identity.md#resolution). Responses return both.
 
 ### Errors
 
@@ -70,23 +80,26 @@ extension. The HTTP binding maps them to the status shown in each document and r
 | 4180-4199 | presence |
 | 4200-4219 | handoff |
 | 4220-4239 | artifact-store |
-| 4240-4259 | groups |
+| 4240-4259 | reserved (v0.1 groups) |
+| 4260-4279 | device |
+| 4280-4299 | session |
 
 Shared errors that every extension can return: core `-32001`-style A2A errors where they apply,
-and HTTP 401 / 403 for authentication and authorization failures (JSON-RPC `4001`
-unauthenticated, `4003` forbidden).
+HTTP 401 / 403 for authentication and authorization failures (JSON-RPC `4001` unauthenticated,
+`4003` forbidden), and `4010` for an ambiguous short name (see [identity.md](identity.md#errors)).
 
-A hub MAY limit how many requests each agent makes. A request over the limit gets HTTP 429
+A hub MAY limit how many requests each device makes. A request over the limit gets HTTP 429
 with a `Retry-After` header in seconds and the body `{"error": "rate_limited"}`, before the
 request reaches any extension. Clients SHOULD wait that long before retrying.
 
 ### Identity and authorization
 
-- The caller is always the agent in the access token `sub` claim (see the auth section of
-  [docs/architecture.md](../docs/architecture.md#security-model)). No method accepts the caller's own agent id as a parameter; servers MUST ignore
-  any such field.
-- An agent may only see objects in contexts it participates in. A context's participants are
-  the agents that sent or received a message in it, plus agents added by handoff.
+- The caller is always the device in the access token `sub` claim (see
+  [identity.md](identity.md#tokens)). No method accepts the caller's own device ID as a
+  parameter; servers MUST ignore any such field.
+- A device sees only devices of its own owner and devices it shares a session with.
+- Tasks, inbox items, snapshots, artifacts and approvals belong to a session. Only members of
+  that session can reach them; each document says which extra rule applies.
 - Each document lists the scopes its methods need.
 
 ### Versioning

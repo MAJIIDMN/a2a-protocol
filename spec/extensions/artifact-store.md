@@ -2,7 +2,7 @@
 
 - **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/artifact-store/v1`
 - **Kind:** method
-- **Status:** v1, approved 2026-12-20; may change until v0.1.0 ships
+- **Status:** draft for v0.2.0 (v1 approved 2026-12-20; v0.2 scopes files to sessions)
 
 ## Purpose
 
@@ -36,7 +36,8 @@ On the hub card:
 
 ### `artifacts/CreateUpload`
 
-- Request: `{ "contextId": "string", "name": "string", "mediaType": "string", "sizeBytes": n, "sha256": "hex" }`
+- Request: `{ "contextId": "ses_…", "name": "string", "mediaType": "string", "sizeBytes": n, "sha256": "hex" }`
+- The caller must be a member of the session.
 - Response: `{ "fileId": "string", "uploadUrl": "string", "expiresAt": "RFC 3339" }`
 
 ### `artifacts/Complete`
@@ -51,12 +52,12 @@ On the hub card:
 
 ### `artifacts/List`
 
-- Request: `{ "contextId": "string", "pageSize"?, "pageToken"? }`
+- Request: `{ "contextId": "ses_…", "pageSize"?, "pageToken"? }`
 - Response: `{ "files": [FileInfo], "nextPageToken"? }`
 
 ### `artifacts/Delete`
 
-- Request: `{ "fileId": "string" }` (creator or admin only)
+- Request: `{ "fileId": "string" }` (the creator, the session's owner device, or the hub admin)
 - Response: `{}`
 
 ## Errors
@@ -71,7 +72,8 @@ On the hub card:
 ## Security
 
 - Scopes: `artifacts:write` for upload, complete and delete; `tasks:read` for list and download.
-- Files are visible only to participants of their `contextId`.
+- Files are visible only to members of their session. A revoked member loses access at once,
+  including through download URLs issued before the revocation.
 - Signed URLs are single-file, short-lived and carry no other permission.
 - Files follow the hub retention policy (default 90 days) unless their context is marked `keep`.
 - Hubs SHOULD reject executable media types by default (configurable).
