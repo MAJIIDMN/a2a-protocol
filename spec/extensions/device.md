@@ -49,6 +49,9 @@ All methods act on devices of the caller's own owner. A device of another owner 
 - Response: `{ "code": "enr_…", "expiresAt": "RFC 3339" }`
 - The code enrolls one new device for the caller's owner (see `POST /enroll` in
   [identity.md](../identity.md#post-enroll)). The code appears only in this response.
+- Clients pass the code on as an invite link, `{hubUrl}/enroll#{code}`. The code is the URL
+  fragment, so a browser that opens the link does not send it. `GET /enroll` answers with a short
+  plain-text page that says how to use the link; it needs no token and reveals nothing.
 
 ### `device/List`
 

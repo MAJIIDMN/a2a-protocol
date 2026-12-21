@@ -76,6 +76,9 @@ with the admin CLI.
   `{sessionId, deviceId, deviceName}`.
 - A revoked device cannot rejoin with the code that was live when it was revoked. It can join
   again only with a code created after the revocation.
+- Clients pass the code on as a join link, `{hubUrl}/join#{code}`, and accept either form when
+  joining. A client refuses a link whose hub is not the one it is enrolled on. `GET /join`
+  answers with a short plain-text page that says how to use the link, without a token.
 
 The code grants access to the session only. Messages are not end-to-end encrypted: the hub
 operator can read them.
