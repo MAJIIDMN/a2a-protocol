@@ -1,6 +1,6 @@
 # Architecture
 
-This page explains how `a2a-protocol` is put together and why. The wire formats live in
+This page explains how `a2a-hub-protocol` (module `a2a_protocol`) is put together and why. The wire formats live in
 [spec/](../spec/README.md); this page covers the code.
 
 ## Where it sits
@@ -38,13 +38,26 @@ rotates the code, revokes members, renames and transfers the session.
 |---|---|---|
 | `auth` | Key handling, `private_key_jwt` client assertions, token cache with early renewal, a small OAuth 2.0 authorization server, request middleware, Agent Card signing and verification | `a2a-sdk[signing]` |
 | `ext` | One module per extension. Each exposes its `AgentExtension` declaration, server handlers and client helpers | `auth`, `server` storage |
-| `server` | App factory that mounts the SDK's JSON-RPC and REST routes, the extension routes, storage (SQLite or PostgreSQL through SQLAlchemy), authorization rules and size limits | `a2a-sdk[http-server,sql]` |
+| `server` | App factory that mounts the SDK's JSON-RPC and REST routes, the extension routes, storage (SQLite or PostgreSQL through SQLAlchemy), authorization rules and size limits; the `a2a-hub` command (serve, owners, devices, keys, sessions, retention) with settings from the environment. Installed with the `server` extra | `a2a-sdk[http-server,sql]`, `alembic`, `uvicorn` |
 | `client` | Hub client over httpx: tokens, the folder's current session, extension calls, messages to hosted devices, a reconnecting inbox stream and verified card lookup | `auth` |
 | `worker` | Long-running loop that reads a device's inbox for the sessions its policy lists and runs each task through a runner: Claude Code, OpenCode, or any CLI agent from a command template | `client` |
 | `mcp` | MCP server that turns A2A operations into tools for coding agents | `client` |
-| `cli` | The `a2a` command: enrollment, `setup` per coding agent, rules block, devices, sessions, send, inbox, approvals, grants, snapshots | `client` |
+| `cli` | The `a2a` command: enrollment from an invite link, `setup` per coding agent (or any MCP client through `generic`), rules block, devices, sessions, send, inbox, approvals, grants, snapshots | `client` |
 
 ## Design decisions
+
+### The base install is the client
+
+`pip install a2a-hub-protocol` gives the client, CLI, MCP bridge and worker, without SQLAlchemy
+or Alembic: most installs are devices joining someone's hub. `a2a-hub-protocol[server]` adds the
+hub. Importing the hub without the extra fails with one line naming it.
+
+### No default hub, invites in one piece
+
+The client ships without a hub URL. An invite is one link, `https://HUB/enroll#CODE` or
+`https://HUB/join#CODE`: the hub URL and the code cannot be mixed up, the code stays out of server
+logs because it is the fragment, and a client refuses a join link for a hub it is not on. A hub
+admits nobody without a code, and only its admin creates owners.
 
 - **Extensions, not a fork.** Core A2A types, task states and methods are used as the SDK defines
   them. Everything custom is an extension declared in the Agent Card and activated with the

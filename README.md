@@ -1,19 +1,26 @@
-# a2a-protocol
+# a2a-hub-protocol
 
-Lets AI agents on different machines message and delegate to each other over A2A, using the official a2a-sdk.
+Lets coding agents on different machines message, delegate and share sessions through an A2A hub.
+
+<!-- mcp-name: io.github.MAJIIDMN/a2a-hub-protocol -->
 
 [![CI](https://github.com/MAJIIDMN/a2a-protocol/actions/workflows/ci.yml/badge.svg)](https://github.com/MAJIIDMN/a2a-protocol/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/a2a-hub-protocol)](https://pypi.org/project/a2a-hub-protocol/)
 [![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Why](#why) · [Quick start](#quick-start) · [Any coding agent](#use-any-coding-agent) ·
-[Extensions](#extensions) · [How it works](#how-it-works) · [Roadmap](#roadmap) ·
-[Contributing](#contributing)
+[Why](#why) · [Join a hub](#join-a-hub) · [Run your own hub](#run-your-own-hub) ·
+[Any coding agent](#use-any-coding-agent) · [Extensions](#extensions) ·
+[How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.3.0. The worker runs any CLI coding agent (Claude Code, OpenCode, or a command line
-> you give it), and `a2a setup` connects Claude Code, OpenCode, Antigravity or any MCP client as
-> its own device. 0.3 keeps 0.2 configs and policies working. Expect breaking changes before 1.0.
+> Version 0.4.0. The package is now `a2a-hub-protocol` on PyPI (the Python module is still
+> `a2a_protocol`, the commands `a2a` and `a2a-hub`). The base install is the client; a hub needs
+> the `server` extra. Invites are one link. Expect breaking changes before 1.0.
+
+There is no default hub. A client talks only to the hub named in the invite it was given, and a
+hub lets in only devices that bring a one-time code from its admin or from one of the owner's
+devices.
 
 A laptop asks which devices it may reach in one session, using the
 [directory](spec/extensions/directory.md) extension through its HTTP+JSON binding:
@@ -53,102 +60,91 @@ Use something else when:
 - You need gRPC or OpenTelemetry. Neither is in the first release, to keep a hub inside 1 GB of
   RAM.
 
-## Quick start
+## Join a hub
 
-You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and `make`.
-
-```bash
-git clone https://github.com/MAJIIDMN/a2a-protocol.git
-cd a2a-protocol
-make setup
-make check
-```
-
-The last lines of the output should read:
-
-```text
-Success: no issues found in 49 source files
-uv run --no-sync pytest
-........................................................................ [ 34%]
-........................................................................ [ 69%]
-.........s.s............s..s..s..s..s..s..s..s.................          [100%]
-197 passed, 10 skipped in 45.55s
-```
-
-The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
-include them. `tests/e2e` starts a real hub with uvicorn and drives it with workers, the MCP
-bridge and the CLI (enroll, sessions, grants, hook), using fake `claude`, `opencode` and CLI
-agents.
-
-To check A2A conformance, `make tck` clones the [A2A TCK](https://github.com/a2aproject/a2a-tck) into
-`.tck/` and runs its MUST tests against a local hub. 133 pass; the 4 that fail also fail against
-the TCK's own reference server and are listed in
-[conformance/known-failures.txt](conformance/known-failures.txt).
-
-### Run a hub
-
-`create_hub()` builds the whole hub, with every extension, from a SQLAlchemy engine:
-
-```python
-from pathlib import Path
-
-import uvicorn
-from sqlalchemy.ext.asyncio import create_async_engine
-
-from a2a_protocol.auth import AgentKey
-from a2a_protocol.server.hub import HubConfig, create_hub
-
-engine = create_async_engine("sqlite+aiosqlite:///hub.db")
-# Run `await a2a_protocol.server.sql.migrate(engine)` once before the first start.
-config = HubConfig(
-    url="https://hub.example.com",
-    signing_key=AgentKey.generate(kid="hub-1"),  # load a saved key in production
-    file_dir=Path("files"),
-    file_secret=b"change me",
-)
-uvicorn.run(create_hub(engine, config).app, host="127.0.0.1", port=8080)
-```
-
-Create an owner with `await hub.devices.create_owner("alice")`. It returns the owner and a
-one-time enrollment code for the owner's first device; that device can issue codes for the next
-ones. A device sees the other devices of its owner and the devices it shares a session with.
-Set `rate_per_minute` in `HubConfig` to limit each device's requests (off by default); callers over
-the limit get HTTP 429 with `Retry-After`.
-
-### Connect a device
-
-Each coding agent on a machine is its own device, named `<machine>-<agent>`. `a2a setup` enrolls
-it with a code from `a2a device add` (or from the hub admin for an owner's first device), then
-gives the agent the `a2a` MCP server and a way to see what waits for it:
+You need [uv](https://docs.astral.sh/uv/) and an invite link from the hub's admin (your first
+device) or from one of your devices (`a2a device add`). Each coding agent on a machine is its own
+device, named `<machine>-<agent>`. `a2a setup` enrolls it with the link, then gives the agent the
+`a2a` MCP server and a way to see what waits for it:
 
 ```bash
-a2a setup claude --code enr_CODE --name laptop-claude --hub https://hub.example.com
-a2a setup opencode --code enr_CODE --name laptop-opencode
-a2a setup antigravity --code enr_CODE --name laptop-antigravity
-a2a setup generic --code enr_CODE --name laptop-myagent    # prints the MCP config to paste
+uvx --from a2a-hub-protocol a2a setup claude --invite 'https://hub.example.com/enroll#enr_CODE' --name laptop-claude
 ```
 
-Add `--dry-run` to see the steps first. Claude Code gets start-up hooks. OpenCode, Antigravity
-and other agents get an A2A block in their global rules file that tells them to call
-`a2a_whoami` first, which reports the current session, the items waiting per session and the
-approvals waiting for a decision. `a2a rules --write FILE` puts the same block in any rules file.
-Files that `a2a setup` edits keep a `.bak` copy.
+Replace `claude` with your agent, and `laptop` with the machine's name:
+
+| Agent | What `a2a setup` changes |
+| --- | --- |
+| `claude` | `claude mcp add --scope user`, plus start-up hooks in `~/.claude/settings.json` |
+| `opencode` | `opencode mcp add --global`, plus the A2A rules block in `~/.config/opencode/AGENTS.md` |
+| `antigravity` | an MCP plugin in `~/.gemini/config/plugins/a2a/`, plus the rules block in `~/.gemini/GEMINI.md` |
+| `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block there; prints whatever you leave out |
+
+Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.4.0 a2a
+mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
+
+The rules block tells agents without hooks to call `a2a_whoami` first, which reports the current
+session, the items waiting per session and the approvals waiting for a decision.
+`a2a rules --write FILE` puts the same block in any rules file.
 
 Then work from the CLI or through the agent's MCP tools:
 
 ```bash
-a2a session create website               # prints a join code for the other devices
-a2a session join join_CODE               # on another device, of yours or someone else's
+a2a session create website               # prints a join link for the other devices
+a2a session join 'https://hub.example.com/join#join_CODE'   # on another device of this hub
 a2a session use alice/website            # map this folder to the session
 a2a devices                              # who you can reach
 a2a send alice.vps-claude "summarize the open issues" --wait 300
 a2a inbox                                # tasks other devices sent you, per session
+a2a device add                           # an invite link for your next device
 ```
 
 `a2a mcp` serves the same operations as 24 MCP tools (`a2a_send`, `a2a_inbox`,
-`a2a_session_join`, `a2a_grants`, ...). The session follows the folder: its name by default, or a
-folder-to-session map in `~/.a2a/config.yaml`; `A2A_SESSION` overrides it and `a2a_session_use`
-switches it. Each agent picks its device's key with `A2A_KEY`, which `a2a setup` writes for it.
+`a2a_session_join`, `a2a_grants`, ...); `uvx a2a-hub-protocol` starts it too. The session
+follows the folder: its name by default, or a folder-to-session map in `~/.a2a/config.yaml`;
+`A2A_SESSION` overrides it and `a2a_session_use` switches it. Each agent picks its device's key
+with `A2A_KEY`, which `a2a setup` writes for it. A join link for another hub is refused.
+
+The code sits after the `#` of a link, so a browser that opens it never sends the code to the
+hub; the hub shows a short page saying which command to run.
+
+## Run your own hub
+
+You need Python 3.12 or newer. The server extra adds the hub; SQLite works out of the box, and
+the `postgresql` extra adds PostgreSQL:
+
+```bash
+uv tool install 'a2a-hub-protocol[server]'
+export A2A_HUB_URL=https://hub.example.com   # the URL clients will use
+a2a-hub serve                                # creates ./a2a-hub-data, migrates, listens on 127.0.0.1:8080
+```
+
+In another shell, with the same `A2A_HUB_URL`, create yourself and take the invite it prints:
+
+```bash
+a2a-hub owner create alice
+```
+
+The output carries `invite` (`https://hub.example.com/enroll#enr_...`, valid once) and the
+`a2a setup` command to run with it on your first device. `a2a-hub` also lists and disables
+owners, devices and sessions, revokes keys and tokens, moves a session to another member, and
+runs retention; `a2a-hub --help` lists them. Only the admin creates owners: there is no sign-up.
+
+| Setting | Default |
+| --- | --- |
+| `A2A_HUB_URL` | required |
+| `A2A_DATA_DIR` | `a2a-hub-data` |
+| `A2A_DATABASE_URL` | SQLite file in the data folder, or `postgresql+asyncpg://...` |
+| `A2A_SIGNING_KEY_FILE`, `A2A_FILE_SECRET_FILE`, `A2A_FILE_DIR` | in the data folder, created on first start |
+| `A2A_HOST`, `A2A_PORT` | `127.0.0.1`, `8080` |
+| `A2A_RATE_PER_MINUTE`, `A2A_RATE_BURST` | `120`, `60` per device (0 turns it off); over the limit gets HTTP 429 with `Retry-After` |
+
+Put a TLS proxy in front before clients connect. [docs/deploy.md](docs/deploy.md) has a
+production setup with Caddy, PostgreSQL and systemd, and how to build the hub in your own Python
+app with `create_hub()`.
+
+A device sees the other devices of its owner and the devices it shares a session with.
 
 ## Use any coding agent
 
@@ -253,6 +249,10 @@ security model.
 - [x] M16: agents without hooks learn what waits through `a2a_whoami` and `a2a rules`
 - [x] M17: `a2a setup` per agent, device names per agent
 - [x] M18: live scenarios with Claude Code and OpenCode workers, v0.3.0
+- [x] M19: `a2a-hub-protocol` on PyPI with a client-only base install and the `server` extra
+- [x] M20: `a2a-hub` command to serve and administer a hub
+- [x] M21: one-piece invite and join links, `a2a setup generic` for any MCP client
+- [x] M22: MCP Registry entry, v0.4.0
 
 Next: an approval page, a laptop worker with desktop notifications, then the schedule and budget
 extensions.
@@ -270,7 +270,43 @@ extensions.
 </details>
 
 `a2a-server-hub` is the private deployment of this library on a small VPS, with Caddy,
-PostgreSQL and systemd.
+PostgreSQL and systemd; [docs/deploy.md](docs/deploy.md) describes the same setup.
+
+## Development
+
+You need Python 3.12 or newer, [uv](https://docs.astral.sh/uv/) and `make`.
+
+```bash
+git clone https://github.com/MAJIIDMN/a2a-protocol.git
+cd a2a-protocol
+make setup
+make check
+```
+
+The last lines of the output should read:
+
+```text
+Success: no issues found in 51 source files
+uv run --no-sync pytest
+........................................................................ [ 32%]
+........................................................................ [ 65%]
+.....................s.s............s..s..s..s..s..s..s..s.............. [ 98%]
+....                                                                     [100%]
+210 passed, 10 skipped in 33.70s
+```
+
+The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
+include them. `tests/e2e` starts a real hub with uvicorn and drives it with workers, the MCP
+bridge and the CLI (invites, sessions, grants, hook), using fake `claude`, `opencode` and CLI
+agents.
+
+To check A2A conformance, `make tck` clones the [A2A TCK](https://github.com/a2aproject/a2a-tck) into
+`.tck/` and runs its MUST tests against a local hub. 133 pass; the 4 that fail also fail against
+the TCK's own reference server and are listed in
+[conformance/known-failures.txt](conformance/known-failures.txt).
+
+A `v*` tag publishes to PyPI and the MCP Registry through
+[.github/workflows/release.yml](.github/workflows/release.yml), with no stored token.
 
 ## Getting help
 
