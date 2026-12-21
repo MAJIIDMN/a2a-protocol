@@ -23,6 +23,7 @@ class Settings:
     port: int = 8080
     rate_per_minute: int = 120
     rate_burst: int = 60
+    trusted_proxies: str = "127.0.0.1"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -43,6 +44,7 @@ class Settings:
             port=int(env.get("A2A_PORT", "8080")),
             rate_per_minute=int(env.get("A2A_RATE_PER_MINUTE", "120")),
             rate_burst=int(env.get("A2A_RATE_BURST", "60")),
+            trusted_proxies=env.get("A2A_TRUSTED_PROXIES", "127.0.0.1"),
         )
 
     def hub_config(self) -> HubConfig:

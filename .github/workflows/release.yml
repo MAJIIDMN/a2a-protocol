@@ -1,6 +1,7 @@
 name: release
 
-# A v* tag publishes to PyPI, then to the MCP Registry. A manual run publishes to TestPyPI only.
+# A v* tag publishes to PyPI, then to the MCP Registry, and pushes the hub image to GHCR.
+# A manual run publishes to TestPyPI only.
 # PyPI and TestPyPI trust this workflow through Trusted Publishing: no token is stored.
 on:
   push:
@@ -92,3 +93,32 @@ jobs:
           exit 1
       - run: ./mcp-publisher login github-oidc
       - run: ./mcp-publisher publish
+
+  image:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: image name and tags
+        id: meta
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/a2a-hub-protocol"
+          echo "tags=$image:${GITHUB_REF_NAME#v},$image:latest" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.description=A2A hub from a2a-hub-protocol
+            org.opencontainers.image.licenses=MIT

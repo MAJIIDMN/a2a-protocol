@@ -182,7 +182,7 @@ def serve(settings: Settings) -> None:
         host=settings.host,
         port=settings.port,
         proxy_headers=True,
-        forwarded_allow_ips="127.0.0.1",  # a reverse proxy on the same machine sets the client address
+        forwarded_allow_ips=settings.trusted_proxies,  # proxies whose X-Forwarded-For is believed
         timeout_graceful_shutdown=10,
         log_level="info",
     )

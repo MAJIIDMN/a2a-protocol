@@ -139,6 +139,7 @@ runs retention; `a2a-hub --help` lists them. Only the admin creates owners: ther
 | `A2A_SIGNING_KEY_FILE`, `A2A_FILE_SECRET_FILE`, `A2A_FILE_DIR` | in the data folder, created on first start |
 | `A2A_HOST`, `A2A_PORT` | `127.0.0.1`, `8080` |
 | `A2A_RATE_PER_MINUTE`, `A2A_RATE_BURST` | `120`, `60` per device (0 turns it off); over the limit gets HTTP 429 with `Retry-After` |
+| `A2A_TRUSTED_PROXIES` | `127.0.0.1`: addresses whose `X-Forwarded-For` header the hub believes (comma-separated, or `*`) |
 
 Put a TLS proxy in front before clients connect. [docs/deploy.md](docs/deploy.md) has a
 production setup with Caddy, PostgreSQL and systemd, and how to build the hub in your own Python
