@@ -116,8 +116,9 @@ Methods take a session as an ID or a name (`session` field), resolved as in
 
 ### `session/List`
 
-- Request: `{}`
-- Response: `{ "sessions": [Session] }`, the sessions the caller is a member of.
+- Request: `{ "includeArchived": false }`
+- Response: `{ "sessions": [Session] }`, the sessions the caller is a member of. Archived ones
+  appear only with `includeArchived`, with `archivedAt` set.
 
 ### `session/Join`
 
@@ -176,6 +177,17 @@ The access recap of a session.
   (`alice/notes` becomes `budi/notes`); if that owner already has a session with the slug, the
   transfer fails with 4284 and the session must be renamed first.
 
+### `session/Archive` (owner)
+
+- Request: `{ "session": "ID or name", "restore": false }`
+- Response: `Session`, with `archivedAt` while archived.
+- An archived session keeps its members and history, but nobody can use it: it disappears from
+  `session/List`, messages and joins fail as for a non-member (4283, 4281), and devices that
+  share only that session stop seeing each other. Archiving also clears the join code.
+- With `restore: true` it becomes usable again with the same members. The caller names it, since
+  an archived session is not in the list a short name resolves against.
+- Archiving an archived session, or restoring a live one, fails with 4289.
+
 ## Errors
 
 | Code | HTTP | Meaning |
@@ -189,6 +201,7 @@ The access recap of a session.
 | 4286 | 400 | Slug breaks the name rule, or expiry above `maxJoinCodeTtlSeconds` |
 | 4287 | 409 | The owner device cannot leave or revoke itself; transfer first |
 | 4288 | 403 | Device was revoked and the code predates the revocation |
+| 4289 | 409 | Session is already archived, or already live when restoring |
 
 ## Security
 
