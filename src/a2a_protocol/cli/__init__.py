@@ -18,7 +18,7 @@ import yaml
 
 from a2a_protocol.auth import AgentKey
 from a2a_protocol.cli import setup
-from a2a_protocol.client import DEFAULT_CONFIG, DEFAULT_KEY, ClientConfig, HubClient
+from a2a_protocol.client import DEFAULT_CONFIG, DEFAULT_KEY, ClientConfig, HubClient, parse_invite
 
 Command = Callable[[HubClient, argparse.Namespace], Awaitable[Any]]
 
@@ -42,6 +42,19 @@ def rpc(method: str, **fields: str) -> Command:
         return await c.call(method, params)
 
     return run
+
+
+def linked(command: Command, kind: str) -> Command:
+    """Adds the invite link to a command's result when it carries a new code."""
+
+    async def run(c: HubClient, a: argparse.Namespace) -> Any:
+        return c.with_link(await command(c, a), kind)
+
+    return run
+
+
+async def _session_join(c: HubClient, a: argparse.Namespace) -> Any:
+    return await c.call("session/Join", {"code": c.join_code(a.code)})
 
 
 async def _whoami(c: HubClient, a: argparse.Namespace) -> Any:
@@ -226,16 +239,24 @@ async def _enroll(a: argparse.Namespace) -> Any:
     """Registers this machine (or runtime) as a device with a one-time code and records it in the config."""
     path = Path(a.config).expanduser()
     data = (yaml.safe_load(path.read_text()) if path.exists() else None) or {}
-    hub = (a.hub or data.get("hub") or "").rstrip("/")
+    try:
+        link_hub, code = parse_invite(a.code)
+    except ValueError as e:
+        raise SystemExit(f"a2a: {e}") from None
+    if link_hub and a.hub and link_hub != a.hub.rstrip("/"):
+        raise SystemExit(f"a2a: the invite is for {link_hub}, not {a.hub}")
+    hub = (link_hub or a.hub or data.get("hub") or "").rstrip("/")
     if not hub:
-        raise SystemExit("a2a: pass --hub the first time")
+        raise SystemExit("a2a: pass an invite link, or --hub with the code")
+    if data.get("hub") and data["hub"] != hub:
+        raise SystemExit(f"a2a: {path} is for {data['hub']}; pass --config with a new file to join {hub}")
     key_file = Path(a.key or os.environ.get("A2A_KEY") or DEFAULT_KEY).expanduser()
     if key_file.exists():
         raise SystemExit(f"a2a: {key_file} exists; pass --key for a new device")
     key = AgentKey.generate(kid="pending")
     async with httpx.AsyncClient(timeout=30) as http:
         response = await http.post(
-            f"{hub}/enroll", json={"code": a.code, "label": a.name, "publicJwk": key.public_jwk()}
+            f"{hub}/enroll", json={"code": code, "label": a.name, "publicJwk": key.public_jwk()}
         )
     if response.status_code != 201:
         raise SystemExit(f"a2a: enrollment refused: {response.text[:200]}")
@@ -255,21 +276,28 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--config", default=str(DEFAULT_CONFIG), help="client config (default: %(default)s)")
     sub = p.add_subparsers(dest="command", required=True)
 
-    s = sub.add_parser("enroll", help="register this machine as a device with a one-time code")
-    s.add_argument("code")
+    s = sub.add_parser("enroll", help="register this machine as a device with an invite link or code")
+    s.add_argument("code", help="invite link (https://HUB/enroll#CODE) or enrollment code")
     s.add_argument("--name", required=True, help="device label, for example laptop")
-    s.add_argument("--hub", help="hub URL (needed the first time)")
+    s.add_argument("--hub", help="hub URL, when enrolling with a bare code the first time")
     s.add_argument("--key", help=f"key file to create (default: $A2A_KEY or {DEFAULT_KEY})")
     s.set_defaults(local=lambda a: _print(anyio.run(_enroll, a)))
 
     s = sub.add_parser("setup", help="connect a coding agent to the hub as its own device")
     s.add_argument("harness", choices=setup.HARNESSES)
-    s.add_argument("--code", help="enrollment code, to enroll a new device for this agent")
+    s.add_argument(
+        "--invite",
+        "--code",
+        dest="code",
+        help="invite link or enrollment code, to enroll a device for this agent",
+    )
     s.add_argument("--name", help="device label when enrolling, for example laptop-opencode")
-    s.add_argument("--hub", help="hub URL (needed the first time)")
+    s.add_argument("--hub", help="hub URL, when enrolling with a bare code the first time")
     s.add_argument(
         "--key", help="key file (default: the config's key for claude, ~/.a2a/<harness>.pem otherwise)"
     )
+    s.add_argument("--mcp-config", metavar="FILE", help="generic: add the a2a server to this JSON file")
+    s.add_argument("--rules", dest="rules_file", metavar="FILE", help="generic: write the rules block here")
     s.add_argument("--dry-run", action="store_true", help="show what would change and change nothing")
     s.set_defaults(local=lambda a: setup.setup(a, _enroll, RULES))
 
@@ -285,8 +313,8 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(run=_devices)
 
     dev = sub.add_parser("device", help="manage your own devices").add_subparsers(dest="op", required=True)
-    dev.add_parser("add", help="issue a one-time enrollment code").set_defaults(
-        run=rpc("device/IssueEnrollmentCode")
+    dev.add_parser("add", help="issue a one-time invite link for a new device").set_defaults(
+        run=linked(rpc("device/IssueEnrollmentCode"), "enroll")
     )
     s = dev.add_parser("list")
     s.add_argument("--all", dest="include_disabled", action="store_const", const=True)
@@ -305,10 +333,10 @@ def parser() -> argparse.ArgumentParser:
     ses.add_parser("list").set_defaults(run=rpc("session/List"))
     s = ses.add_parser("create")
     s.add_argument("slug")
-    s.set_defaults(run=rpc("session/Create", slug="slug"))
+    s.set_defaults(run=linked(rpc("session/Create", slug="slug"), "join"))
     s = ses.add_parser("join")
-    s.add_argument("code")
-    s.set_defaults(run=rpc("session/Join", code="code"))
+    s.add_argument("code", help="join link (https://HUB/join#CODE) or join code")
+    s.set_defaults(run=_session_join)
     s = ses.add_parser("use", help="map this folder to a session")
     s.add_argument("name")
     s.set_defaults(run=_session_use)
@@ -320,7 +348,11 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("session", nargs="?")
     s.add_argument("--rotate", action="store_const", const=True)
     s.add_argument("--expires", type=int, help="seconds the new code lives")
-    s.set_defaults(run=rpc("session/Code", session="session", rotate="rotate", expiresInSeconds="expires"))
+    s.set_defaults(
+        run=linked(
+            rpc("session/Code", session="session", rotate="rotate", expiresInSeconds="expires"), "join"
+        )
+    )
     for op, method, arg in (
         ("revoke", "Revoke", "device"),
         ("transfer", "Transfer", "device"),
@@ -471,3 +503,12 @@ def main(argv: list[str] | None = None) -> int:
     if result is not None:
         _print(result)
     return 0
+
+
+def hub_main() -> int:
+    """`a2a-hub`, with one line instead of a traceback when the server extra is missing."""
+    try:
+        from a2a_protocol.server.cli import main as hub
+    except ImportError as e:
+        raise SystemExit(f"a2a-hub: {e}") from None
+    return hub()

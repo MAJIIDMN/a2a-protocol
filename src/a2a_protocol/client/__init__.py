@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import anyio
 import httpx
@@ -51,6 +52,22 @@ class HubError(Exception):
 
 
 DEFAULT_KEY = "~/.a2a/device.pem"
+
+
+def parse_invite(value: str) -> tuple[str | None, str]:
+    """Splits an invite link, `https://HUB/enroll#CODE` or `https://HUB/join#CODE`, into the hub URL and
+    the code. A bare code has no hub. The code sits in the fragment, which browsers never send."""
+    if not value.startswith(("https://", "http://")):
+        return None, value
+    url = urlsplit(value)
+    if not url.fragment:
+        raise ValueError(f"{value} is not an invite link: it ends with #CODE")
+    path = url.path.rstrip("/")
+    for suffix in ("/enroll", "/join"):
+        if path.endswith(suffix):
+            path = path[: -len(suffix)]
+            break
+    return f"{url.scheme}://{url.netloc}{path}", url.fragment
 
 
 @dataclass(frozen=True)
@@ -114,6 +131,19 @@ class HubClient:
     @classmethod
     def from_config(cls, config: ClientConfig, http: httpx.AsyncClient | None = None) -> HubClient:
         return cls(config.hub, AgentKey.load(config.key_file, config.agent_id), http, config.session)
+
+    def join_code(self, value: str) -> str:
+        """The code in a join code or join link; a link for another hub is refused."""
+        hub, code = parse_invite(value)
+        if hub is not None and hub != self.hub:
+            raise ValueError(f"this link is for {hub}, but this device is on {self.hub}")
+        return code
+
+    def with_link(self, result: Any, kind: str) -> Any:
+        """Adds `link`, the one-piece invite to send, to a result that carries a new code."""
+        if isinstance(result, dict) and result.get("code"):
+            return {**result, "link": f"{self.hub}/{kind}#{result['code']}"}
+        return result
 
     async def aclose(self) -> None:
         if self._owns_http:

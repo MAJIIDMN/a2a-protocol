@@ -16,7 +16,7 @@ from a2a.server.tasks import TaskStore
 from a2a.types import AgentCard
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import BaseRoute, Route
 from starlette.types import Scope
 
@@ -38,6 +38,7 @@ TOKEN_PATH = "/oauth/token"
 HEALTH_PATH = "/healthz"
 JWKS_PATH = "/.well-known/jwks.json"
 ENROLL_PATH = "/enroll"
+JOIN_PATH = "/join"
 RPC_PATH = "/a2a"
 REST_PREFIX = "/a2a/rest"
 FILES_PREFIX = "/files/"
@@ -73,6 +74,33 @@ class ContextBuilder(DefaultServerCallContextBuilder):
 
 async def _health(request: Request) -> JSONResponse:
     return JSONResponse({"status": "ok"})
+
+
+GUIDE = "https://github.com/MAJIIDMN/a2a-protocol#join-a-hub"
+ENROLL_PAGE = f"""This link invites a new device to an A2A hub. The code after the # stays in your browser.
+
+Connect your coding agent with it (agent: claude, opencode, antigravity or generic):
+
+  uvx --from a2a-hub-protocol a2a setup AGENT --invite 'THIS LINK' --name MACHINE-AGENT
+
+The link works once. Guide: {GUIDE}
+"""
+JOIN_PAGE = f"""This link invites a device to a session on an A2A hub.
+The code after the # stays in your browser.
+
+From a device already on this hub, run:
+
+  a2a session join 'THIS LINK'
+
+or give the link to your agent, which joins with the a2a_session_join tool. Guide: {GUIDE}
+"""
+
+
+def _invite_page(text: str) -> Callable[[Request], Awaitable[Response]]:
+    async def page(request: Request) -> Response:
+        return PlainTextResponse(text)
+
+    return page
 
 
 def create_hub_app(
@@ -115,6 +143,8 @@ def create_hub_app(
         *create_agent_card_routes(signed, card_url=CARD_PATH),
         token_route(auth_server, path=TOKEN_PATH),
         Route(HEALTH_PATH, _health),
+        Route(ENROLL_PATH, _invite_page(ENROLL_PAGE), methods=["GET"]),
+        Route(JOIN_PATH, _invite_page(JOIN_PAGE), methods=["GET"]),
         Route(JWKS_PATH, _jwks_endpoint([signing_key.public_jwk(), *jwks])),
         # httpx clients with base_url set to the interface URL post to '/a2a/'.
         *(Route(path, rpc_endpoint, methods=["POST"]) for path in (RPC_PATH, RPC_PATH + "/")),
@@ -125,7 +155,7 @@ def create_hub_app(
     app.add_middleware(
         BearerAuthMiddleware,
         verifier=verifier,
-        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH, JWKS_PATH, ENROLL_PATH),
+        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH, JWKS_PATH, ENROLL_PATH, JOIN_PATH),
         public_when=_public,
     )
     app.add_middleware(

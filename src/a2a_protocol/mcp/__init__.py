@@ -102,12 +102,12 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
     async def a2a_session_create(slug: str) -> dict[str, Any]:
         """Create a session this device owns. Returns its join code once: give it only to people the user
         names."""
-        return dict(await client().call("session/Create", {"slug": slug}))
+        return dict(client().with_link(await client().call("session/Create", {"slug": slug}), "join"))
 
     @server.tool()
     async def a2a_session_join(code: str) -> dict[str, Any]:
-        """Join a session with a code the user gave you."""
-        return dict(await client().call("session/Join", {"code": code}))
+        """Join a session with a join code or join link (https://HUB/join#CODE) the user gave you."""
+        return dict(await client().call("session/Join", {"code": client().join_code(code)}))
 
     @server.tool()
     async def a2a_session_leave(session: str = "") -> dict[str, Any]:
@@ -126,7 +126,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
     )
     async def a2a_session_code(session: str = "", rotate: bool = False) -> dict[str, Any]:
         params = {"session": await session_arg(session), "rotate": rotate}
-        return dict(await client().call("session/Code", params))
+        return dict(client().with_link(await client().call("session/Code", params), "join"))
 
     @server.tool(description="Remove a device from a session and cut it off at once." + OWNER_ONLY)
     async def a2a_session_revoke(device: str, session: str = "") -> dict[str, Any]:

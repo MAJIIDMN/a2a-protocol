@@ -154,3 +154,11 @@ async def test_disabling_an_owner_stops_its_devices(env: Env) -> None:
 
     assert await shut_out(env, laptop)
     assert codes == 1
+
+
+async def test_an_invite_link_opened_in_a_browser_shows_how_to_use_it(env: Env) -> None:
+    enroll = await env.http.get("/enroll")
+    join = await env.http.get("/join")
+
+    assert enroll.status_code == 200 and "a2a setup AGENT --invite" in enroll.text
+    assert join.status_code == 200 and "a2a session join" in join.text

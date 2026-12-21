@@ -277,20 +277,10 @@ async def test_enroll_join_claim_grant_and_revoke_through_the_cli(
         "--key",
         str(tmp_path / "budi.pem"),
     )
-    mine_code = (await laptop.call("device/IssueEnrollmentCode"))["code"]
-    vps = await cli(
-        mine_config,
-        "enroll",
-        mine_code,
-        "--name",
-        "vps",
-        "--key",
-        str(tmp_path / "vps.pem"),
-        "--hub",
-        live.url,
-    )
-    created = await laptop.call("session/Create", {"slug": "plans"})
-    await cli(budi_config, "session", "join", created["code"])
+    invite = laptop.with_link(await laptop.call("device/IssueEnrollmentCode"), "enroll")["link"]
+    vps = await cli(mine_config, "enroll", invite, "--name", "vps", "--key", str(tmp_path / "vps.pem"))
+    created = laptop.with_link(await laptop.call("session/Create", {"slug": "plans"}), "join")
+    await cli(budi_config, "session", "join", created["link"])
     await cli(mine_config, "session", "join", created["code"])
     await cli(budi_config, "session", "use", "tester/plans")
     await cli(mine_config, "session", "use", "tester/plans")
@@ -307,6 +297,7 @@ async def test_enroll_join_claim_grant_and_revoke_through_the_cli(
     capsys.readouterr()
 
     assert budi["deviceName"] == "budi.laptop" and budi["ownerId"] == budi_owner["ownerId"]
+    assert invite == f"{live.url}/enroll#{invite.split('#')[1]}"
     assert vps["deviceName"] == "tester.vps" and (tmp_path / "vps.pem").exists()
     assert sent["contextId"] == created["session"]["sessionId"]
     assert item["fromName"] == "budi.laptop" and item["sessionName"] == "tester/plans"
