@@ -25,10 +25,10 @@ can still talk to each other directly with plain A2A.
 
 ## Owners, devices and sessions
 
-An **owner** is a person (`majiid`). A **device** is one machine or runtime of an owner, named
-`handle.label` (`majiid.laptop`) and identified by its key pair; it joins with a one-time
+An **owner** is a person (`alice`). A **device** is one machine or runtime of an owner, named
+`handle.label` (`alice.laptop-claude`, one device per coding agent on a machine) and identified by its key pair; it joins with a one-time
 enrollment code. A **session** is a shared A2A `contextId` named `handle/slug`
-(`majiid/job-hunt`). Devices of any owner join it with a code, and every message, snapshot,
+(`alice/job-hunt`). Devices of any owner join it with a code, and every message, snapshot,
 artifact and handoff belongs to one session. The device that created a session owns it: it
 rotates the code, revokes members, renames and transfers the session.
 
@@ -40,9 +40,9 @@ rotates the code, revokes members, renames and transfers the session.
 | `ext` | One module per extension. Each exposes its `AgentExtension` declaration, server handlers and client helpers | `auth`, `server` storage |
 | `server` | App factory that mounts the SDK's JSON-RPC and REST routes, the extension routes, storage (SQLite or PostgreSQL through SQLAlchemy), authorization rules and size limits | `a2a-sdk[http-server,sql]` |
 | `client` | Hub client over httpx: tokens, the folder's current session, extension calls, messages to hosted devices, a reconnecting inbox stream and verified card lookup | `auth` |
-| `worker` | Long-running loop that reads a device's inbox for the sessions its policy lists and runs tasks through a handler | `client` |
+| `worker` | Long-running loop that reads a device's inbox for the sessions its policy lists and runs each task through a runner: Claude Code, OpenCode, or any CLI agent from a command template | `client` |
 | `mcp` | MCP server that turns A2A operations into tools for coding agents | `client` |
-| `cli` | The `a2a` command: enrollment, devices, sessions, send, inbox, approvals, grants, snapshots | `client` |
+| `cli` | The `a2a` command: enrollment, `setup` per coding agent, rules block, devices, sessions, send, inbox, approvals, grants, snapshots | `client` |
 
 ## Design decisions
 
@@ -62,6 +62,14 @@ rotates the code, revokes members, renames and transfers the session.
   policy lists. Anything else lands in the inbox, and risky actions wait for another device of the
   same owner through the approval extension, whoever sent them. Only the owner's explicit grant
   lets an action through without asking.
+- **Any coding agent, limits enforced by the agent.** A runner states whether its agent refuses
+  tools the policy does not list (Claude Code through `--allowedTools`, OpenCode through a
+  deny-by-default permission config). A runner that cannot, such as a plain command line, may
+  auto-run only when the policy says `unrestricted: true`.
+- **No hook required.** Claude Code learns what waits through its hooks; every other agent calls
+  `a2a_whoami` at the start, as its rules block tells it. The session comes from `A2A_SESSION`,
+  the folder map or the working folder, not from MCP roots, which MCP deprecated in its
+  2026-07-28 specification.
 - **Session state is an artifact.** A context snapshot is a versioned artifact attached to a
   session. Code stays in git and project rules stay in `AGENTS.md`; the library does not try
   to be a shared memory.

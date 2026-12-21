@@ -55,13 +55,13 @@ DEFAULT_KEY = "~/.a2a/device.pem"
 
 @dataclass(frozen=True)
 class ClientConfig:
-    """Hub, device key and current session for one Claude Code folder.
+    """Hub, device key and current session for one project folder.
 
     ```yaml
     hub: https://hub.example
     devices: {~/.a2a/device.pem: dev_…}  # key file to the device ID `a2a enroll` gave it
-    sessions: {~/work/jobs: majiid/job-hunt}  # folder to session; the deepest match wins
-    session: majiid/notes  # used outside every mapped folder; the folder name otherwise
+    sessions: {~/work/jobs: alice/job-hunt}  # folder to session; the deepest match wins
+    session: alice/notes  # used outside every mapped folder; the folder name otherwise
     ```
 
     $A2A_KEY picks another key file (a runtime with its own device) and $A2A_SESSION the session.

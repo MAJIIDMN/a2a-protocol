@@ -1,4 +1,4 @@
-"""MCP server that lets a Claude Code session act as its hub device. The device comes from the config
+"""MCP server that lets a coding agent act as its hub device. The device comes from the config
 file and the session from the folder; no tool takes a device ID to act as."""
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
 
     @server.tool()
     async def a2a_session_use(session: str) -> dict[str, Any]:
-        """Switch the current session (name like `majiid/job-hunt`, slug, or ID) for the rest of this chat."""
+        """Switch the current session (name like `alice/job-hunt`, slug, or ID) for the rest of this chat."""
         view = dict(await client().call("session/Get", {"session": session}))
         client().session = view["sessionId"]
         return view
