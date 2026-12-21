@@ -28,7 +28,7 @@ On the hub card:
 DirectoryEntry {
   "agentId": "laptop.job-hunt",
   "card": { core AgentCard },
-  "cardUrl": "https://a2a.majiidmn.tech/agents/laptop.job-hunt/.well-known/agent-card.json",
+  "cardUrl": "https://hub.example.com/agents/laptop.job-hunt/.well-known/agent-card.json",
   "hosted": true,
   "groups": ["laptop", "all"],
   "aliases": [],

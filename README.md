@@ -18,7 +18,7 @@ A laptop agent asks which agents it may reach, using the
 
 ```http
 POST /ext/directory/list HTTP/1.1
-Host: a2a.majiidmn.tech
+Host: hub.example.com
 Authorization: Bearer ACCESS_TOKEN
 A2A-Version: 1.0
 A2A-Extensions: https://a2a.majiidmn.tech/ext/directory/v1

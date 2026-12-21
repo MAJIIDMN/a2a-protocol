@@ -12,7 +12,7 @@ def card() -> AgentCard:
         description="Checks job listings on the VPS",
         version="0.0.1",
         supported_interfaces=[
-            AgentInterface(url="https://a2a.majiidmn.tech/agents/vps.job-hunt", protocol_binding="JSONRPC")
+            AgentInterface(url="https://hub.example.com/agents/vps.job-hunt", protocol_binding="JSONRPC")
         ],
     )
 

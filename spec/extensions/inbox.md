@@ -144,7 +144,7 @@ Reports work on a task taken from the inbox.
 
 ```http
 GET /ext/inbox/subscribe HTTP/1.1
-Host: a2a.majiidmn.tech
+Host: hub.example.com
 Authorization: Bearer <token for laptop.job-hunt>
 A2A-Version: 1.0
 A2A-Extensions: https://a2a.majiidmn.tech/ext/inbox/v1
