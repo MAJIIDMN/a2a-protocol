@@ -127,3 +127,14 @@ async def test_inbox_mode_does_not_run_tasks(env: Env, tmp_path: Path) -> None:
 
     seen = await env.call(me, "presence/Get", {"devices": ["vps.w"]})
     assert seen["presence"][0]["status"] == "away" and seen["presence"][0]["autoRun"] is False
+
+
+def test_policy_auto_runs_only_the_sessions_it_lists(tmp_path: Path) -> None:
+    path = tmp_path / "worker.yaml"
+    path.write_text("hub: https://hub.test\ndevice_id: dev_vps\nmode: auto_run\nsessions: [majiid/job-hunt]\n")
+    loaded = WorkerConfig.load(path)
+    path.write_text("hub: https://hub.test\ndevice_id: dev_vps\nmode: auto_run\n")
+
+    with pytest.raises(ValueError, match="sessions"):
+        WorkerConfig.load(path)
+    assert loaded.policy.sessions == ["majiid/job-hunt"] and loaded.client.agent_id == "dev_vps"

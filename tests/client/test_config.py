@@ -10,26 +10,38 @@ def config(tmp_path: Path) -> Path:
     (tmp_path / "work" / "jobs" / "src").mkdir(parents=True)
     path = tmp_path / "config.yaml"
     path.write_text(
-        f"hub: https://hub.test/\nagent_id: laptop.main\nkey_file: {tmp_path}/main.pem\n"
-        f"key_dir: {tmp_path}/keys\n"
-        f"agents:\n  {tmp_path}/work: laptop.work\n  {tmp_path}/work/jobs: laptop.jobs\n"
+        f"hub: https://hub.test/\nkey_file: {tmp_path}/device.pem\n"
+        f"devices:\n  {tmp_path}/device.pem: dev_main\n  {tmp_path}/other.pem: dev_other\n"
+        f"sessions:\n  {tmp_path}/work: majiid/work\n  {tmp_path}/work/jobs: majiid/job-hunt\n"
     )
     return path
 
 
-def test_deepest_directory_picks_the_agent(config: Path, tmp_path: Path) -> None:
+def test_deepest_folder_picks_the_session(config: Path, tmp_path: Path) -> None:
     got = ClientConfig.load(config, cwd=tmp_path / "work" / "jobs" / "src")
 
-    assert got == ClientConfig("https://hub.test", "laptop.jobs", tmp_path / "keys" / "laptop.jobs.pem")
+    assert got == ClientConfig("https://hub.test", "dev_main", tmp_path / "device.pem", "majiid/job-hunt")
 
 
-def test_outside_every_directory_falls_back_to_agent_id(config: Path, tmp_path: Path) -> None:
-    got = ClientConfig.load(config, cwd=tmp_path)
+def test_outside_every_mapped_folder_the_folder_name_is_the_session(config: Path, tmp_path: Path) -> None:
+    (tmp_path / "notes").mkdir()
 
-    assert got == ClientConfig("https://hub.test", "laptop.main", tmp_path / "main.pem")
+    assert ClientConfig.load(config, cwd=tmp_path / "notes").session == "notes"
 
 
-def test_env_overrides_the_directory(config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("A2A_AGENT", "laptop.other")
+def test_env_picks_the_key_and_the_session(
+    config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("A2A_KEY", str(tmp_path / "other.pem"))
+    monkeypatch.setenv("A2A_SESSION", "budi/plans")
 
-    assert ClientConfig.load(config, cwd=tmp_path / "work").agent_id == "laptop.other"
+    got = ClientConfig.load(config, cwd=tmp_path / "work")
+
+    assert (got.agent_id, got.session) == ("dev_other", "budi/plans")
+
+
+def test_an_unknown_key_says_to_enroll(config: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("A2A_KEY", str(tmp_path / "nope.pem"))
+
+    with pytest.raises(ValueError, match="a2a enroll"):
+        ClientConfig.load(config, cwd=tmp_path)

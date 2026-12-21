@@ -50,33 +50,51 @@ class HubError(Exception):
         self.data = data
 
 
+DEFAULT_KEY = "~/.a2a/device.pem"
+
+
 @dataclass(frozen=True)
 class ClientConfig:
+    """Hub, device key and current session for one Claude Code folder.
+
+    ```yaml
+    hub: https://hub.example
+    devices: {~/.a2a/device.pem: dev_…}  # key file to the device ID `a2a enroll` gave it
+    sessions: {~/work/jobs: majiid/job-hunt}  # folder to session; the deepest match wins
+    session: majiid/notes  # used outside every mapped folder; the folder name otherwise
+    ```
+
+    $A2A_KEY picks another key file (a runtime with its own device) and $A2A_SESSION the session.
+    """
+
     hub: str
     agent_id: str
     key_file: Path
+    session: str | None = None
 
     @classmethod
     def load(cls, path: Path = DEFAULT_CONFIG, cwd: Path | None = None) -> ClientConfig:
-        """One file can serve every project: `agents` maps directories to agent ids, and the deepest one
-        containing `cwd` (default: $CLAUDE_PROJECT_DIR, else the working directory) wins. $A2A_AGENT overrides
-        it; `agent_id` is the fallback."""
-        data = yaml.safe_load(path.read_text())
+        data = yaml.safe_load(path.read_text()) or {}
         here = (cwd or Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd())).resolve()
-        by_dir = {Path(str(d)).expanduser().resolve(): str(a) for d, a in (data.get("agents") or {}).items()}
-        matches = [d for d in by_dir if here == d or d in here.parents]
-        agent_id = os.environ.get("A2A_AGENT") or (
-            by_dir[max(matches, key=lambda d: len(d.parts))] if matches else data.get("agent_id")
-        )
-        if not agent_id:
-            raise ValueError(f"no agent for {here} in {path}; add it under `agents` or set agent_id")
-        key_dir = Path(str(data.get("key_dir", "~/.a2a/keys"))).expanduser()
-        key_file = data.get("key_file") if data.get("agent_id") == agent_id else None
+        key_file = Path(os.environ.get("A2A_KEY") or str(data.get("key_file", DEFAULT_KEY))).expanduser()
+        devices = {Path(str(k)).expanduser(): str(v) for k, v in (data.get("devices") or {}).items()}
+        if key_file not in devices:
+            raise ValueError(f"no device for key {key_file} in {path}; run `a2a enroll`")
         return cls(
             hub=str(data["hub"]).rstrip("/"),
-            agent_id=str(agent_id),
-            key_file=Path(str(key_file)).expanduser() if key_file else key_dir / f"{agent_id}.pem",
+            agent_id=devices[key_file],
+            key_file=key_file,
+            session=os.environ.get("A2A_SESSION") or session_for(data, here),
         )
+
+
+def session_for(data: dict[str, Any], here: Path) -> str:
+    """The session mapped to the deepest folder containing `here`, else the default, else the folder name."""
+    by_dir = {Path(str(d)).expanduser().resolve(): str(s) for d, s in (data.get("sessions") or {}).items()}
+    matches = [d for d in by_dir if here == d or d in here.parents]
+    if matches:
+        return by_dir[max(matches, key=lambda d: len(d.parts))]
+    return str(data.get("session") or here.name)
 
 
 class HubClient:
@@ -95,7 +113,7 @@ class HubClient:
 
     @classmethod
     def from_config(cls, config: ClientConfig, http: httpx.AsyncClient | None = None) -> HubClient:
-        return cls(config.hub, AgentKey.load(config.key_file, config.agent_id), http)
+        return cls(config.hub, AgentKey.load(config.key_file, config.agent_id), http, config.session)
 
     async def aclose(self) -> None:
         if self._owns_http:
@@ -215,7 +233,11 @@ class HubClient:
         return card
 
     async def inbox(
-        self, kinds: list[str] | None = None, max_backoff: float = 60, stop: anyio.Event | None = None
+        self,
+        kinds: list[str] | None = None,
+        max_backoff: float = 60,
+        stop: anyio.Event | None = None,
+        sessions: list[str] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         """Inbox items, forever: reconnects after reauth or a dropped stream with jittered backoff."""
         last_event_id: str | None = None
@@ -224,7 +246,8 @@ class HubClient:
             headers = {**self._headers(), "Accept": "text/event-stream"}
             if last_event_id:
                 headers["Last-Event-ID"] = last_event_id
-            body = {"jsonrpc": "2.0", "id": 1, "method": "inbox/Subscribe", "params": {"kinds": kinds or []}}
+            params = {"kinds": kinds or [], "sessions": sessions or []}
+            body = {"jsonrpc": "2.0", "id": 1, "method": "inbox/Subscribe", "params": params}
             try:
                 async with self._http.stream(
                     "POST", f"{self.hub}/a2a", json=body, headers=headers, auth=self._auth

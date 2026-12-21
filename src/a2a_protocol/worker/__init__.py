@@ -1,6 +1,7 @@
-"""Unattended worker for one hosted agent: takes inbox items, runs Claude Code under a policy, reports back.
+"""Unattended worker for one device: takes inbox items, runs Claude Code under a policy, reports back.
 
-Concurrency is one task at a time. A sender cannot switch a worker to auto-run; only its policy file can.
+Concurrency is one task at a time. A sender cannot switch a worker to auto-run; only its policy file can,
+and only for the sessions it lists. Items in other sessions stay in the inbox for a person.
 Actions outside the allowed tools pause the task for approval, and run only once a human approves.
 """
 
@@ -32,6 +33,8 @@ class Policy:
     """What the worker may do without a human. Loaded from the agent's YAML file, never from messages."""
 
     mode: str = "inbox"
+    sessions: list[str] = field(default_factory=list)
+    """Sessions (names or IDs) whose tasks run without a person; empty means none."""
     allowed_tools: list[str] = field(default_factory=lambda: list(DEFAULT_TOOLS))
     approvals: dict[str, list[str]] = field(default_factory=dict)
     """Action name, for example git.push, to the extra tools a run gets once that action is approved."""
@@ -55,6 +58,7 @@ class WorkerConfig:
         claude = data.get("claude", {})
         policy = Policy(
             mode=str(data.get("mode", "inbox")),
+            sessions=[str(s) for s in data.get("sessions") or []],
             allowed_tools=list(claude.get("allowed_tools", DEFAULT_TOOLS)),
             approvals={
                 str(k): [str(t) for t in (v if isinstance(v, list) else [v])]
@@ -63,12 +67,14 @@ class WorkerConfig:
         )
         if policy.mode not in ("inbox", "auto_run"):
             raise ValueError("mode must be inbox or auto_run")
-        agent_id = str(data["agent_id"])
+        if policy.auto_run and not policy.sessions:
+            raise ValueError("auto_run needs the sessions it may run")
+        agent_id = str(data["device_id"])
         return cls(
             client=ClientConfig(
                 hub=str(data["hub"]).rstrip("/"),
                 agent_id=agent_id,
-                key_file=Path(str(data["key_file"])).expanduser(),
+                key_file=Path(str(data.get("key_file", "~/.a2a/device.pem"))).expanduser(),
             ),
             policy=policy,
             claude=ClaudeCode(
@@ -146,11 +152,14 @@ class Worker:
                 await stop.wait()
 
     async def _read_inbox(self, stop: anyio.Event) -> None:
-        async for item in self.client.inbox(stop=stop):
+        sessions = [await self.client.session_id(s) for s in self.config.policy.sessions]
+        async for item in self.client.inbox(stop=stop, sessions=sessions):
             if item["itemId"] in self._seen:
                 continue
             self._seen.append(item["itemId"])
-            await self.client.call("inbox/Ack", {"itemIds": [item["itemId"]]})
+            acked = await self.client.call("inbox/Ack", {"itemIds": [item["itemId"]], "client": "worker"})
+            if not acked["acked"]:
+                continue  # another client of this device took it first
             if item["kind"] == "cancel":
                 if self._current is not None and self._current[0] == item["taskId"]:
                     self._current[1].cancel()

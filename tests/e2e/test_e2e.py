@@ -1,9 +1,11 @@
 """End to end over real HTTP: uvicorn serving create_hub(), workers with a fake claude, MCP, CLI hook."""
 
+import json
 import os
 import socket
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import anyio
 import httpx
@@ -65,7 +67,12 @@ class Live:
     def worker(self, client: HubClient, **policy: object) -> Worker:
         config = WorkerConfig(
             client=None,  # type: ignore[arg-type]
-            policy=Policy(mode="auto_run", approvals={"git.push": ["Bash(git push:*)"]}, **policy),  # type: ignore[arg-type]
+            policy=Policy(
+                mode="auto_run",
+                sessions=[self.session],
+                approvals={"git.push": ["Bash(git push:*)"]},
+                **policy,  # type: ignore[arg-type]
+            ),
             claude=ClaudeCode(binary=FAKE, workdir=self.tmp, timeout_seconds=10),
             state_file=self.tmp / f"{client.agent_id}.json",
             heartbeat_seconds=0.5,
@@ -169,7 +176,7 @@ async def test_mcp_session_sends_and_answers(live: Live) -> None:
 
     assert items[0]["message"]["parts"][0]["text"] == "ping"
     assert done["artifacts"][0]["parts"][0]["text"] == "pong"
-    assert len(tools) == 13
+    assert len(tools) == 24
 
 
 async def test_ten_megabyte_file_goes_through_the_artifact_store(live: Live) -> None:
@@ -220,7 +227,10 @@ async def test_hook_speaks_only_when_something_new_waits(
     await live.join("vps.b")
     key.save(tmp_path / "b.pem")
     config = tmp_path / "config.yaml"
-    config.write_text(f"hub: {live.url}\nagent_id: vps.b\nkey_file: {tmp_path / 'b.pem'}\n")
+    config.write_text(
+        f"hub: {live.url}\nkey_file: {tmp_path / 'b.pem'}\ndevices:\n  {tmp_path / 'b.pem'}: vps.b\n"
+        f"session: {live.session}\n"
+    )
     monkeypatch.setenv("HOME", str(tmp_path))
 
     async def hook() -> str:
@@ -232,4 +242,72 @@ async def test_hook_speaks_only_when_something_new_waits(
     first, repeat = await hook(), await hook()
 
     assert quiet == "" and repeat == ""
-    assert "1 inbox item(s) wait for vps.b" in first
+    assert "inbox items wait (tester/e2e: 1)" in first
+
+
+async def test_enroll_join_claim_grant_and_revoke_through_the_cli(
+    live: Live, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from a2a_protocol.cli import main
+
+    laptop = await live.client("laptop")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "work").mkdir()
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path / "work"))
+    budi_config, mine_config = tmp_path / "budi.yaml", tmp_path / "mine.yaml"
+
+    async def cli(config: Path, *args: str) -> Any:
+        code = await anyio.to_thread.run_sync(main, ["--config", str(config), *args])
+        out, err = capsys.readouterr()
+        assert code == 0, err
+        return json.loads(out) if out.strip() else None
+
+    budi_owner, budi_code = await live.hub.devices.create_owner("budi")
+    budi = await cli(
+        budi_config,
+        "enroll",
+        budi_code,
+        "--name",
+        "laptop",
+        "--hub",
+        live.url,
+        "--key",
+        str(tmp_path / "budi.pem"),
+    )
+    mine_code = (await laptop.call("device/IssueEnrollmentCode"))["code"]
+    vps = await cli(
+        mine_config,
+        "enroll",
+        mine_code,
+        "--name",
+        "vps",
+        "--key",
+        str(tmp_path / "vps.pem"),
+        "--hub",
+        live.url,
+    )
+    created = await laptop.call("session/Create", {"slug": "plans"})
+    await cli(budi_config, "session", "join", created["code"])
+    await cli(mine_config, "session", "join", created["code"])
+    await cli(budi_config, "session", "use", "tester/plans")
+    await cli(mine_config, "session", "use", "tester/plans")
+
+    sent = await cli(budi_config, "send", "tester.laptop", "hello from budi")
+    item = (await laptop.call("inbox/Poll"))["items"][-1]
+    claim = await laptop.call("inbox/Ack", {"itemIds": [item["itemId"]], "client": "window-1"})
+    second = await laptop.call("inbox/Ack", {"itemIds": [item["itemId"]], "client": "window-2"})
+    grant = await cli(mine_config, "grant", "add", "tester.laptop", "git.push")
+    with pytest.raises(AssertionError):
+        await cli(budi_config, "grant", "add", "tester.laptop", "git.push")
+    revoked = await laptop.call("session/Revoke", {"session": "plans", "device": "budi.laptop"})
+    refused = main(["--config", str(budi_config), "send", "tester.laptop", "still here?"])
+    capsys.readouterr()
+
+    assert budi["deviceName"] == "budi.laptop" and budi["ownerId"] == budi_owner["ownerId"]
+    assert vps["deviceName"] == "tester.vps" and (tmp_path / "vps.pem").exists()
+    assert sent["contextId"] == created["session"]["sessionId"]
+    assert item["fromName"] == "budi.laptop" and item["sessionName"] == "tester/plans"
+    assert claim["acked"] == [item["itemId"]] and second["taken"][0]["client"] == "window-1"
+    assert grant["deviceName"] == "tester.laptop" and grant["grantedByName"] == "tester.vps"
+    assert "budi.laptop" not in [m["deviceName"] for m in revoked["members"]]
+    assert refused == 1
