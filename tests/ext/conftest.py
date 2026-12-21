@@ -28,8 +28,8 @@ ALL_EXTENSIONS = ", ".join(
         "approval",
         "context-snapshot",
         "handoff",
-        "groups",
         "device",
+        "session",
     )
 )
 HEADERS = {"A2A-Version": "1.0", "A2A-Extensions": ALL_EXTENSIONS}
@@ -47,23 +47,19 @@ class Env:
     hub: Hub
     http: httpx.AsyncClient
     owners: dict[str, str] = field(default_factory=dict)
+    shared: dict[frozenset[str], str] = field(default_factory=dict)
 
     async def agent(
-        self,
-        agent_id: str,
-        groups: set[str] | None = None,
-        scopes: set[str] | None = None,
-        owner: str = "tester",
+        self, agent_id: str, scopes: set[str] | None = None, owner: str = "tester", label: str = ""
     ) -> Agent:
-        """A device with ID and label `agent_id`, owned by `owner` (created on first use)."""
+        """A device with ID `agent_id` and label `label` (default the ID), owned by `owner`."""
         key = AgentKey.generate(kid=agent_id)
         if owner not in self.owners:
             self.owners[owner] = (await self.hub.devices.create_owner(owner))[0]["ownerId"]
         granted = frozenset(scopes if scopes is not None else STANDARD_SCOPES - {"admin"})
         await self.hub.devices.add_device(
-            self.owners[owner], agent_id, [key.public_jwk()], device_id=agent_id, scopes=granted
+            self.owners[owner], label or agent_id, [key.public_jwk()], device_id=agent_id, scopes=granted
         )
-        await self.hub.directory.set_groups(agent_id, groups if groups is not None else {"all"})
         return Agent(
             agent_id, BearerAuth(TokenSource(key=key, token_url=f"{BASE}/oauth/token", http=self.http)), key
         )
@@ -77,7 +73,21 @@ class Env:
             raise RpcError(data["error"])
         return data["result"]
 
+    async def session(self, creator: Agent, *members: str) -> str:
+        """A new session owned by `creator` with `members` (device IDs) added."""
+        created = await self.hub.sessions.create(creator.id, f"s{len(self.shared)}-{os.urandom(3).hex()}")
+        session_id = str(created["session"]["sessionId"])
+        for member in members:
+            await self.hub.sessions.add_member(session_id, member)
+        return session_id
+
     async def send(self, sender: Agent, to: str, text: str, **message: Any) -> dict[str, Any]:
+        """Sends in `contextId` if given, else in a session the two share (made on first use)."""
+        if "contextId" not in message:
+            pair = frozenset({sender.id, to})
+            if pair not in self.shared:
+                self.shared[pair] = await self.session(sender, to)
+            message["contextId"] = self.shared[pair]
         msg = {"messageId": os.urandom(8).hex(), "role": "ROLE_USER", "parts": [{"text": text}], **message}
         body = {"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": {"message": msg}}
         response = await self.http.post(f"/agents/{to}/a2a", json=body, headers=HEADERS, auth=sender.auth)

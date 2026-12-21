@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import anyio
 from a2a.server.agent_execution import AgentExecutor
@@ -29,11 +30,11 @@ from a2a_protocol.ext.approval import Approvals
 from a2a_protocol.ext.artifacts import ArtifactStore
 from a2a_protocol.ext.device import Devices
 from a2a_protocol.ext.directory import Directory
-from a2a_protocol.ext.groups import Groups
 from a2a_protocol.ext.handoff import Handoffs
 from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.presence import Presence
 from a2a_protocol.ext.router import Extension
+from a2a_protocol.ext.session import Sessions
 from a2a_protocol.ext.snapshots import Snapshots
 from a2a_protocol.server.app import MAX_BODY_BYTES, MAX_FILE_BYTES, RPC_PATH, TOKEN_PATH, create_hub_app
 from a2a_protocol.server.echo import EchoExecutor
@@ -77,7 +78,7 @@ class Hub:
     approvals: Approvals
     snapshots: Snapshots
     handoffs: Handoffs
-    groups: Groups
+    sessions: Sessions
     extensions: list[Extension]
 
     async def sweep(self) -> dict[str, int]:
@@ -132,7 +133,10 @@ def create_hub(
     revocations = SqlRevocationList(engine)
     task_store = DatabaseTaskStore(engine)
     devices = Devices(engine, base, revocations)
+    sessions = Sessions(engine)
+    devices.sessions = sessions
     directory = Directory(engine, base, config.signing_key)
+    directory.sessions = sessions
     presence = Presence(engine, directory, heartbeat_seconds=config.presence_heartbeat_seconds)
     inbox = Inbox(
         engine,
@@ -153,9 +157,15 @@ def create_hub(
     )
     approvals = Approvals(engine, inbox)
     snapshots = Snapshots(engine, inbox)
-    handoffs = Handoffs(engine, directory, inbox, snapshots)
-    groups = Groups(engine, directory, inbox)
-    parts = (devices, directory, presence, inbox, artifacts, approvals, snapshots, handoffs, groups)
+    handoffs = Handoffs(engine, directory, inbox, snapshots, sessions)
+
+    async def session_event(
+        device: str, sender: str, session_id: str, kind: str, data: dict[str, Any]
+    ) -> None:
+        await inbox.enqueue(device, "event", "", session_id, sender, {"event": {"type": kind, "data": data}})
+
+    sessions.events = session_event
+    parts = (devices, sessions, directory, presence, inbox, artifacts, approvals, snapshots, handoffs)
     extensions = [part.extension() for part in parts] + (more_extensions or [])
     hub: Hub | None = None
 
@@ -218,7 +228,7 @@ def create_hub(
         approvals,
         snapshots,
         handoffs,
-        groups,
+        sessions,
         extensions,
     )
     return hub

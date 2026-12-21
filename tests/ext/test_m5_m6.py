@@ -1,4 +1,4 @@
-"""approval, context-snapshot, handoff and groups through the hub."""
+"""approval, context-snapshot and handoff through the hub."""
 
 import time
 
@@ -137,7 +137,8 @@ async def test_snapshots_are_versioned_and_stale_saves_are_refused(env: Env) -> 
 
 async def test_snapshot_secrets_size_and_outsiders(env: Env) -> None:
     a, outsider = await env.agent("laptop.a"), await env.agent("laptop.x")
-    base = {"contextId": "c1", "parentVersion": None, "reason": "manual"}
+    ctx = await env.session(a)
+    base = {"contextId": ctx, "parentVersion": None, "reason": "manual"}
     secret = "token ghp_" + "a" * 36
 
     with pytest.raises(RpcError) as leak:
@@ -146,17 +147,17 @@ async def test_snapshot_secrets_size_and_outsiders(env: Env) -> None:
         await env.call(a, "context/Snapshot", {**base, "markdown": "x" * 300_000})
     await env.call(a, "context/Snapshot", {**base, "markdown": "ok"})
     with pytest.raises(RpcError) as hidden:
-        await env.call(outsider, "context/Latest", {"contextId": "c1"})
+        await env.call(outsider, "context/Latest", {"contextId": ctx})
 
     assert leak.value.code == 4163 and "ghp_" not in str(leak.value.error.get("message"))
     assert big.value.code == 4162
     assert hidden.value.code == 4160
 
 
-async def test_handoff_moves_ownership_and_routes_new_tasks(env: Env) -> None:
+async def test_handoff_moves_the_lead_and_routes_new_tasks(env: Env) -> None:
     laptop, vps, other = await env.agent("laptop.a"), await env.agent("vps.a"), await env.agent("vps.o")
-    task = (await env.send(other, "laptop.a", "begin"))["result"]["task"]
-    ctx = task["contextId"]
+    ctx = await env.session(laptop, "vps.o")
+    await env.send(other, "laptop.a", "begin", contextId=ctx)
     await env.call(
         laptop,
         "context/Snapshot",
@@ -167,9 +168,9 @@ async def test_handoff_moves_ownership_and_routes_new_tasks(env: Env) -> None:
         await env.call(
             laptop, "handoff/Offer", {"contextId": ctx, "to": "vps.a", "summary": "s", "snapshotVersion": 0}
         )
-    with pytest.raises(RpcError) as not_owner:
+    with pytest.raises(RpcError) as not_lead:
         await env.call(
-            vps, "handoff/Offer", {"contextId": ctx, "to": "laptop.a", "summary": "s", "snapshotVersion": 1}
+            other, "handoff/Offer", {"contextId": ctx, "to": "laptop.a", "summary": "s", "snapshotVersion": 1}
         )
     offer = await env.call(
         laptop,
@@ -180,45 +181,13 @@ async def test_handoff_moves_ownership_and_routes_new_tasks(env: Env) -> None:
     result = await env.call(vps, "handoff/Respond", {"offerId": offer["offerId"], "decision": "accept"})
     info = await env.call(laptop, "handoff/Get", {"contextId": ctx})
     routed = await env.send(
-        other, "laptop.a", "continue", contextId=ctx, metadata={"handoff": {"toContextOwner": True}}
+        other, "laptop.a", "continue", contextId=ctx, metadata={"handoff": {"toLead": True}}
     )
     vps_items = [i for i in (await env.call(vps, "inbox/Poll", {}))["items"] if i["kind"] == "message"]
 
-    assert stale.value.code == 4201 and not_owner.value.code == 4200
+    assert stale.value.code == 4201 and not_lead.value.code == 4200
     assert offered[0]["event"]["type"] == "handoff.offered"
-    assert result == {"contextId": ctx, "owner": "vps.a"}
-    roles = {p["agentId"]: p["role"] for p in info["participants"]}
-    assert info["owner"] == "vps.a" and roles["laptop.a"] == "read-only" and roles["vps.a"] == "owner"
+    assert result == {"contextId": ctx, "lead": "vps.a", "leadName": "tester.vps.a"}
+    assert info["lead"] == "vps.a" and await env.hub.sessions.is_member(ctx, "vps.a")
     assert "result" in routed
     assert [i["message"]["parts"][0]["text"] for i in vps_items] == ["continue"]
-
-
-async def test_group_send_fans_out_and_reports_status(env: Env) -> None:
-    sender = await env.agent("laptop.s", groups={"all"})
-    vps_b = None
-    for name in ("vps.a", "vps.b"):
-        vps_b = await env.agent(name, groups={"vps", "all"})
-    await env.hub.groups.add_members("vps", ["laptop.s"])
-    admin = await env.agent("hub.admin", groups=set(), scopes={"admin", "directory:read", "tasks:send"})
-    assert vps_b is not None
-
-    listed = await env.call(sender, "groups/List")
-    sent = await env.call(
-        sender,
-        "groups/Send",
-        {
-            "groupId": "vps",
-            "message": {"messageId": "g1", "role": "ROLE_USER", "parts": [{"text": "workspace.sync"}]},
-        },
-    )
-    status = await env.call(sender, "groups/Status", {"groupSendId": sent["groupSendId"]})
-    b_items = (await env.call(vps_b, "inbox/Poll", {}))["items"]
-    await env.call(admin, "groups/Update", {"groupId": "vps", "sendPolicy": "admins"})
-    with pytest.raises(RpcError) as refused:
-        await env.call(sender, "groups/Send", {"groupId": "vps", "message": {"parts": [{"text": "x"}]}})
-
-    assert {g["groupId"] for g in listed["groups"]} == {"all", "vps"}
-    assert sorted(t["agentId"] for t in sent["tasks"]) == ["vps.a", "vps.b"]
-    assert {t["state"] for t in status["tasks"]} == {"TASK_STATE_SUBMITTED"}
-    assert b_items[0]["message"]["metadata"]["groups"]["groupId"] == "vps"
-    assert refused.value.code == 4241

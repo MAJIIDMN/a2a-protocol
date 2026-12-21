@@ -35,7 +35,8 @@ EXTENSIONS = ", ".join(
         "approval",
         "context-snapshot",
         "handoff",
-        "groups",
+        "device",
+        "session",
     )
 )
 DEFAULT_CONFIG = Path(os.environ.get("A2A_CONFIG", "~/.a2a/config.yaml")).expanduser()
@@ -79,9 +80,14 @@ class ClientConfig:
 
 
 class HubClient:
-    def __init__(self, hub: str, key: AgentKey, http: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self, hub: str, key: AgentKey, http: httpx.AsyncClient | None = None, session: str | None = None
+    ) -> None:
         self.hub = hub.rstrip("/")
         self.agent_id = key.kid
+        self.session = session
+        """The current session as a name or ID; messages without a contextId go there."""
+        self._session_ids: dict[str, str] = {}
         self._http = http or httpx.AsyncClient(timeout=httpx.Timeout(30, read=None))
         self._owns_http = http is None
         self.tokens = TokenSource(key=key, token_url=f"{self.hub}/oauth/token", http=self._http)
@@ -121,6 +127,17 @@ class HubClient:
         """Calls an extension method such as `directory/List` on the hub."""
         return await self._rpc(f"{self.hub}/a2a", method, params or {})
 
+    async def session_id(self, session: str | None = None) -> str:
+        """The ID of `session` (a name or ID), default the current session."""
+        name = session or self.session
+        if not name:
+            raise HubError(4285, "no session: create or join one, or set one for this folder")
+        if name.startswith("ses_"):
+            return name
+        if name not in self._session_ids:
+            self._session_ids[name] = str((await self.call("session/Get", {"session": name}))["sessionId"])
+        return self._session_ids[name]
+
     async def send(
         self,
         to: str,
@@ -141,8 +158,7 @@ class HubClient:
             message["parts"].append(
                 {"url": f["uri"], "mediaType": f.get("mediaType", ""), "filename": f.get("name", "")}
             )
-        if context_id:
-            message["contextId"] = context_id
+        message["contextId"] = await self.session_id(context_id)
         if task_id:
             message["taskId"] = task_id
         if metadata:

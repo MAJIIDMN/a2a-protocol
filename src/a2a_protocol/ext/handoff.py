@@ -1,4 +1,4 @@
-"""handoff extension: move ownership of a contextId to another agent, with a summary and snapshot."""
+"""handoff extension: hand the lead of a session to another device, with a summary and snapshot."""
 
 from __future__ import annotations
 
@@ -13,14 +13,9 @@ from a2a_protocol.auth.scopes import TASKS_READ, TASKS_SEND
 from a2a_protocol.ext.directory import Directory, rfc3339
 from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
+from a2a_protocol.ext.session import Sessions
 from a2a_protocol.ext.snapshots import Snapshots
-from a2a_protocol.server.sql import (
-    add_participants,
-    context_owners,
-    context_participants,
-    handoff_offers,
-    owner_of,
-)
+from a2a_protocol.server.sql import devices, handoff_offers, is_participant, lead_of, sessions
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/handoff/v1"
 
@@ -32,8 +27,10 @@ class Handoffs:
         directory: Directory,
         inbox: Inbox,
         snapshots: Snapshots,
+        sessions: Sessions,
         offer_expiry_seconds: int = 86400,
     ) -> None:
+        self._sessions = sessions
         self._engine = engine
         self._directory = directory
         self._inbox = inbox
@@ -49,12 +46,16 @@ class Handoffs:
 
     async def _offer(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         await self.sweep()
-        context_id = str(params.get("contextId", ""))
-        if await owner_of(self._engine, context_id) != caller.agent_id:
-            raise ExtError(4200, 403, "caller is not the context owner")
+        context_id = await self._sessions.resolve(caller, params.get("contextId"))
+        if await lead_of(self._engine, context_id) != caller.agent_id:
+            raise ExtError(4200, 403, "caller is not the session's lead")
         target = await self._directory.resolve_visible(caller, str(params.get("to", "")))
         if target == caller.agent_id:
-            raise ExtError(-32602, 400, "cannot hand a context to its owner")
+            raise ExtError(-32602, 400, "cannot hand a session to its lead")
+        if not await is_participant(self._engine, context_id, target) and not await self._same_owner(
+            caller.agent_id, target
+        ):
+            raise ExtError(4204, 403, "target is neither a member nor a device of the lead's owner")
         latest = await self._snapshots.latest_version(context_id)
         if latest is None or params.get("snapshotVersion") != latest:
             raise ExtError(4201, 409, "snapshotVersion is not the latest", {"latestVersion": latest})
@@ -98,6 +99,12 @@ class Handoffs:
         )
         return {"offerId": offer_id, "expiresAt": rfc3339(expires)}
 
+    async def _same_owner(self, a: str, b: str) -> bool:
+        query = sa.select(devices.c.owner_id).where(devices.c.device_id.in_([a, b]))
+        async with self._engine.connect() as conn:
+            owner_ids = list((await conn.execute(query)).scalars())
+        return len(owner_ids) == 2 and owner_ids[0] == owner_ids[1]
+
     async def _respond(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         await self.sweep()
         decision = params.get("decision")
@@ -123,38 +130,25 @@ class Handoffs:
             )
             if decision == "accept":
                 await conn.execute(
-                    context_owners.update()
-                    .where(context_owners.c.context_id == row.context_id)
-                    .values(owner=caller.agent_id)
+                    sessions.update()
+                    .where(sessions.c.session_id == row.context_id)
+                    .values(lead_device=caller.agent_id)
                 )
         data = {"offerId": offer_id, "contextId": row.context_id, "note": params.get("note")}
+        names = await self._directory.names([row.from_agent, caller.agent_id])
         if decision == "decline":
             await self._event(row.from_agent, caller.agent_id, row.context_id, "handoff.declined", data)
-            return {"contextId": row.context_id, "owner": row.from_agent}
-        await add_participants(self._engine, row.context_id, [caller.agent_id])
-        async with self._engine.begin() as conn:
-            for agent_id, role in ((caller.agent_id, "owner"), (row.from_agent, "read-only")):
-                await conn.execute(
-                    context_participants.update()
-                    .where(
-                        context_participants.c.context_id == row.context_id,
-                        context_participants.c.agent_id == agent_id,
-                    )
-                    .values(role=role)
-                )
-        data["owner"] = caller.agent_id
+            return {"contextId": row.context_id, "lead": row.from_agent, "leadName": names[row.from_agent]}
+        await self._sessions.add_member(row.context_id, caller.agent_id)
+        data["lead"] = caller.agent_id
         for agent_id in (row.from_agent, caller.agent_id):
             await self._event(agent_id, caller.agent_id, row.context_id, "handoff.completed", data)
-        return {"contextId": row.context_id, "owner": caller.agent_id}
+        return {"contextId": row.context_id, "lead": caller.agent_id, "leadName": names[caller.agent_id]}
 
     async def _get(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         await self.sweep()
-        context_id = str(params.get("contextId", ""))
-        query = sa.select(context_participants.c.agent_id, context_participants.c.role).where(
-            context_participants.c.context_id == context_id
-        )
+        context_id = await self._sessions.resolve(caller, params.get("contextId"))
         async with self._engine.connect() as conn:
-            members = (await conn.execute(query)).all()
             offer = (
                 await conn.execute(
                     handoff_offers.select().where(
@@ -162,15 +156,11 @@ class Handoffs:
                     )
                 )
             ).first()
-        if caller.agent_id not in {m.agent_id for m in members}:
-            raise ExtError(4203, 404, "context not found")
-        owner = await owner_of(self._engine, context_id)
+        lead = await lead_of(self._engine, context_id)
         result: dict[str, Any] = {
             "contextId": context_id,
-            "owner": owner,
-            "participants": [
-                {"agentId": m.agent_id, "role": "owner" if m.agent_id == owner else m.role} for m in members
-            ],
+            "lead": lead,
+            "leadName": (await self._directory.names([lead]))[lead] if lead else None,
         }
         if offer is not None:
             result["pendingOffer"] = {
@@ -204,7 +194,7 @@ class Handoffs:
     def extension(self) -> Extension:
         return Extension(
             uri=URI,
-            description="Transfer ownership of a contextId with a summary and snapshot",
+            description="Hand the lead of a session to another device with a summary and snapshot",
             params={"offerExpirySeconds": self.offer_expiry_seconds},
             methods=[
                 Method("handoff/Offer", self._offer, scope=TASKS_SEND),

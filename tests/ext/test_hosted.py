@@ -73,8 +73,9 @@ async def test_devices_of_different_owners_cannot_reach_each_other(env: Env) -> 
     alice = await env.agent("vps.a")
     await env.agent("laptop.b", owner="someone")
 
-    refused = await env.send(alice, "laptop.b", "hi")
-    missing = await env.send(alice, "laptop.nobody", "hi")
+    alone = await env.session(alice)
+    refused = await env.send(alice, "laptop.b", "hi", contextId=alone)
+    missing = await env.send(alice, "laptop.nobody", "hi", contextId=alone)
 
     assert refused["error"]["code"] == missing["error"]["code"] == 4003
 

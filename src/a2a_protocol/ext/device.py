@@ -70,6 +70,7 @@ class Devices:
         self.engine = engine
         self.hub_url = hub_url.rstrip("/")
         self._revocations = revocations
+        self.sessions: Any = None  # the session extension, set by the hub
 
     # Admin side: called by the hub's admin CLI, never over HTTP.
 
@@ -150,9 +151,10 @@ class Devices:
     ) -> None:
         granted = " ".join(sorted({*scopes, agent_scope(device_id)}))
         await conn.execute(clients.insert().values(agent_id=device_id, scopes=granted, disabled=False))
-        await conn.execute(
-            client_keys.insert(), [{"agent_id": device_id, "kid": jwk["kid"], "jwk": jwk} for jwk in jwks]
-        )
+        if jwks:
+            await conn.execute(
+                client_keys.insert(), [{"agent_id": device_id, "kid": jwk["kid"], "jwk": jwk} for jwk in jwks]
+            )
         await conn.execute(
             devices.insert().values(
                 device_id=device_id,
@@ -202,10 +204,11 @@ class Devices:
         }
 
     async def disable(self, device_id: str) -> None:
-        # shortcut: sessions the device owns move to another device once sessions exist (M11).
         async with self.engine.begin() as conn:
             await conn.execute(clients.update().where(clients.c.agent_id == device_id).values(disabled=True))
         await self._revocations.revoke_agent(device_id)
+        if self.sessions is not None:
+            await self.sessions.device_disabled(device_id)
 
     # Device side.
 

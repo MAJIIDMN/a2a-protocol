@@ -17,7 +17,8 @@ from a2a_protocol.auth.scopes import APPROVE, TASKS_READ
 from a2a_protocol.ext.directory import next_token, page_bounds, rfc3339
 from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
-from a2a_protocol.server.sql import approvals, audit, context_participants
+from a2a_protocol.server.sql import approvals, audit
+from a2a_protocol.server.sql import session_members as context_participants
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/approval/v1"
 

@@ -22,7 +22,7 @@ from a2a_protocol.auth.scopes import ADMIN, ARTIFACTS_WRITE, TASKS_READ
 from a2a_protocol.ext.directory import page_bounds, rfc3339
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.app import FILES_PREFIX, MAX_FILE_BYTES
-from a2a_protocol.server.sql import add_participants, context_participants, files, is_participant
+from a2a_protocol.server.sql import files, is_participant
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/artifact-store/v1"
 BLOCKED_MEDIA_TYPES = frozenset(
@@ -142,19 +142,8 @@ class ArtifactStore:
         )
         if executable and not self.allow_executables:
             raise ExtError(-32602, 400, "executable files are not accepted")
-        async with self._engine.connect() as conn:
-            members = set(
-                (
-                    await conn.execute(
-                        sa.select(context_participants.c.agent_id).where(
-                            context_participants.c.context_id == context_id
-                        )
-                    )
-                ).scalars()
-            )
-        if members and caller.agent_id not in members:
+        if not await is_participant(self._engine, context_id, caller.agent_id):
             raise _not_found()
-        await add_participants(self._engine, context_id, [caller.agent_id])
         file_id = uuid.uuid4().hex
         async with self._engine.begin() as conn:
             await conn.execute(

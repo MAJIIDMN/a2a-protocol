@@ -44,7 +44,7 @@ async def test_worker_runs_the_task_and_resumes_the_context_session(env: Env, tm
     worker = await make_worker(env, me, tmp_path)
     client = HubClient("https://hub.test", sender.key, env.http)
 
-    first = await client.send("vps.w", "run tests")
+    first = await client.send("vps.w", "run tests", context_id=await env.session(sender, "vps.w"))
     await worker.handle(await next_item(env, me))
     done = await wait_state(env, sender, "vps.w", first["id"], "TASK_STATE_COMPLETED")
     second = await client.send("vps.w", "again", context_id=first["contextId"])
@@ -58,7 +58,8 @@ async def test_worker_runs_the_task_and_resumes_the_context_session(env: Env, tm
 async def test_failure_marks_the_task_failed(env: Env, tmp_path: Path) -> None:
     sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
     worker = await make_worker(env, me, tmp_path)
-    task = await HubClient("https://hub.test", sender.key, env.http).send("vps.w", "fail now")
+    ctx = await env.session(sender, "vps.w")
+    task = await HubClient("https://hub.test", sender.key, env.http).send("vps.w", "fail now", context_id=ctx)
 
     await worker.handle(await next_item(env, me))
 
@@ -70,7 +71,7 @@ async def test_risky_action_waits_for_a_verified_approval(env: Env, tmp_path: Pa
     owner = await env.agent("laptop.owner", scopes={"approve", "tasks:read", "tasks:send"})
     worker = await make_worker(env, me, tmp_path)
     client = HubClient("https://hub.test", sender.key, env.http)
-    task = await client.send("vps.w", "commit and push")
+    task = await client.send("vps.w", "commit and push", context_id=await env.session(sender, "vps.w"))
 
     await worker.handle(await next_item(env, me))
     waiting = await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_INPUT_REQUIRED")
@@ -99,7 +100,7 @@ async def test_cancel_kills_the_running_claude(env: Env, tmp_path: Path) -> None
     sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
     worker = await make_worker(env, me, tmp_path)
     client = HubClient("https://hub.test", sender.key, env.http)
-    task = await client.send("vps.w", "sleep 30")
+    task = await client.send("vps.w", "sleep 30", context_id=await env.session(sender, "vps.w"))
     item = await next_item(env, me)
 
     with anyio.fail_after(8):

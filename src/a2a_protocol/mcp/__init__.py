@@ -163,12 +163,6 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             return dict(await c.call("handoff/Get", {"contextId": context_id}))
         return dict(await c.call("handoff/Respond", {"offerId": offer_id, "decision": action}))
 
-    @server.tool()
-    async def a2a_group_send(group_id: str, text: str) -> dict[str, Any]:
-        """Send the same task to every reachable member of a group, for example `vps`."""
-        message = {"role": "ROLE_USER", "parts": [{"text": text}]}
-        return dict(await client().call("groups/Send", {"groupId": group_id, "message": message}))
-
     return server
 
 

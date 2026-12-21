@@ -1,4 +1,4 @@
-"""inbox extension: the hub hosts agents that have no public URL and queues requests for them."""
+"""inbox extension: the hub hosts devices that have no public URL and queues requests for them."""
 
 from __future__ import annotations
 
@@ -28,7 +28,6 @@ from a2a.types import (
     AgentInterface,
     AgentSkill,
     Artifact,
-    Message,
     Task,
     TaskArtifactUpdateEvent,
     TaskState,
@@ -45,8 +44,13 @@ from starlette.routing import BaseRoute, Route
 from a2a_protocol.ext.directory import Directory, rfc3339
 from a2a_protocol.ext.presence import Presence
 from a2a_protocol.ext.router import SELF, Caller, Event, Extension, ExtError, Method
-from a2a_protocol.server.scopes import InsufficientScopeError, ScopePlugin
-from a2a_protocol.server.sql import add_participants, claim_context, inbox_items, owner_of
+from a2a_protocol.server.scopes import (
+    InsufficientScopeError,
+    NotInSessionError,
+    ScopePlugin,
+    SessionRequiredError,
+)
+from a2a_protocol.server.sql import inbox_items, is_participant, lead_of
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1"
 KINDS = frozenset({"message", "cancel", "event"})
@@ -128,7 +132,12 @@ class Inbox:
         return item_id
 
     async def deliver(
-        self, agent_id: str, kinds: frozenset[str] = KINDS, limit: int = 100, after_seq: int = 0
+        self,
+        agent_id: str,
+        kinds: frozenset[str] = KINDS,
+        limit: int = 100,
+        after_seq: int = 0,
+        sessions: list[str] | None = None,
     ) -> list[tuple[int, dict[str, Any]]]:
         """Pending items, oldest first, counted as one more delivery attempt each."""
         query = (
@@ -142,6 +151,8 @@ class Inbox:
             .order_by(inbox_items.c.seq)
             .limit(limit)
         )
+        if sessions is not None:
+            query = query.where(inbox_items.c.context_id.in_(sessions))
         delivered, parked = [], []
         async with self._engine.begin() as conn:
             for row in (await conn.execute(query)).all():
@@ -156,6 +167,7 @@ class Inbox:
                     inbox_items.update().where(inbox_items.c.seq == row.seq).values(attempts=attempt)
                 )
                 delivered.append((row.seq, _item(row, attempt)))
+        await self._name_items([item for _, item in delivered])
         for row in parked:
             if row.kind == "message":
                 status = TaskStatus(state=TaskState.TASK_STATE_FAILED)
@@ -164,18 +176,36 @@ class Inbox:
                 await self._apply(row.sender, event)
         return delivered
 
-    async def ack(self, agent_id: str, item_ids: list[str]) -> int:
-        async with self._engine.begin() as conn:
-            result = await conn.execute(
-                inbox_items.update()
-                .where(
-                    inbox_items.c.agent_id == agent_id,
-                    inbox_items.c.item_id.in_(item_ids),
-                    inbox_items.c.state == "pending",
+    async def ack(self, agent_id: str, item_ids: list[str], client: str = "") -> dict[str, Any]:
+        """Claims each item for `client`. The first ack wins; later ones see who took it."""
+        acked: list[str] = []
+        taken: list[dict[str, Any]] = []
+        now = time.time()
+        for item_id in item_ids:
+            mine = (inbox_items.c.agent_id == agent_id, inbox_items.c.item_id == item_id)
+            async with self._engine.begin() as conn:
+                # One conditional update, so of two clients acking at once exactly one claims the item.
+                claimed = await conn.execute(
+                    inbox_items.update()
+                    .where(*mine, inbox_items.c.state == "pending")
+                    .values(state="acked", claimed_by=client, claimed_at=now)
                 )
-                .values(state="acked")
-            )
-        return int(result.rowcount)
+                row = (
+                    None
+                    if claimed.rowcount
+                    else (await conn.execute(inbox_items.select().where(*mine))).first()
+                )
+            if claimed.rowcount or (row is not None and row.state == "acked" and row.claimed_by == client):
+                acked.append(item_id)
+            elif row is not None and row.state == "acked":
+                taken.append(
+                    {
+                        "itemId": item_id,
+                        "client": row.claimed_by or "",
+                        "claimedAt": rfc3339(row.claimed_at or 0),
+                    }
+                )
+        return {"acked": acked, "taken": taken}
 
     async def aclose(self) -> None:
         """Ends hosted executors on shutdown; their tasks stay stored and later updates go to the store."""
@@ -244,20 +274,6 @@ class Inbox:
     async def task(self, sender: str, task_id: str) -> Task | None:
         return await self._tasks.get(task_id, ServerCallContext(user=_Owner(sender)))
 
-    async def send_as(self, sender: str, target: str, message: Message) -> Task:
-        """Creates a task from `sender` to hosted `target` without an HTTP round trip (group fan-out)."""
-        message.task_id = message.task_id or uuid.uuid4().hex
-        message.context_id = message.context_id or uuid.uuid4().hex
-        task = new_task_from_user_message(message)
-        task.status.timestamp.GetCurrentTime()
-        await self._tasks.save(task, ServerCallContext(user=_Owner(sender)))
-        await add_participants(self._engine, task.context_id, [sender, target])
-        await claim_context(self._engine, task.context_id, target)
-        await self.enqueue(
-            target, "message", task.id, task.context_id, sender, {"message": MessageToDict(message)}
-        )
-        return task
-
     async def _update(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         task_id = str(params.get("taskId", ""))
         sender, context_id = await self._sender_of(caller.agent_id, task_id)
@@ -291,11 +307,12 @@ class Inbox:
             raise ExtError(4103, 400, "limit or waitSeconds out of range") from e
         if not 1 <= limit <= 100 or not 0 <= wait <= 25:
             raise ExtError(4103, 400, "limit or waitSeconds out of range")
-        items = await self.deliver(caller.agent_id, limit=limit)
+        sessions = await self._sessions(caller, params)
+        items = await self.deliver(caller.agent_id, limit=limit, sessions=sessions)
         if not items and wait > 0:
             with anyio.move_on_after(wait):
                 await self._wake[caller.agent_id].wait()
-            items = await self.deliver(caller.agent_id, limit=limit)
+            items = await self.deliver(caller.agent_id, limit=limit, sessions=sessions)
         return {"items": [item for _, item in items]}
 
     async def _subscribe(self, caller: Caller, params: dict[str, Any]) -> AsyncIterator[Event]:
@@ -303,6 +320,9 @@ class Inbox:
         if isinstance(kinds, str):
             kinds = kinds.split(",")
         wanted = frozenset(kinds) & KINDS
+        if isinstance(params.get("sessions"), str):
+            params = {**params, "sessions": params["sessions"].split(",")}
+        sessions = await self._sessions(caller, params)
         if self._streams[caller.agent_id] >= self.max_streams:
             raise ExtError(4102, 429, "too many open streams for this agent")
         self._streams[caller.agent_id] += 1
@@ -315,7 +335,9 @@ class Inbox:
                     await self._presence.touch(caller.agent_id)
                 while True:
                     wake = self._wake[caller.agent_id]
-                    for seq, item in await self.deliver(caller.agent_id, wanted, after_seq=last_seq):
+                    for seq, item in await self.deliver(
+                        caller.agent_id, wanted, after_seq=last_seq, sessions=sessions
+                    ):
                         last_seq = seq
                         yield Event("item", item, id=item["itemId"])
                     with anyio.move_on_after(self.heartbeat_seconds):
@@ -328,12 +350,58 @@ class Inbox:
         return events()
 
     async def _ack(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        return {"acked": await self.ack(caller.agent_id, [str(i) for i in params.get("itemIds", [])])}
+        item_ids = [str(i) for i in params.get("itemIds", [])]
+        return await self.ack(caller.agent_id, item_ids, str(params.get("client", ""))[:200])
+
+    async def _sessions(self, caller: Caller, params: dict[str, Any]) -> list[str] | None:
+        """Session IDs from a `sessions` filter of IDs or names, or None for every session."""
+        names = params.get("sessions")
+        if not names:
+            return None
+        sessions = self._directory.sessions
+        return [await sessions.resolve(caller, n) for n in names] if sessions else []
+
+    async def _name_items(self, items: list[dict[str, Any]]) -> None:
+        if not items:
+            return
+        devices = await self._directory.names(sorted({i["from"] for i in items}))
+        sessions = self._directory.sessions
+        session_names = await sessions.names(sorted({i["contextId"] for i in items})) if sessions else {}
+        for item in items:
+            item["fromName"] = devices.get(item["from"], item["from"])
+            item["sessionName"] = session_names.get(item["contextId"], item["contextId"])
+
+    async def summary(self, agent_id: str) -> list[dict[str, Any]]:
+        query = (
+            sa.select(inbox_items.c.context_id, sa.func.count(), sa.func.min(inbox_items.c.created_at))
+            .where(inbox_items.c.agent_id == agent_id, inbox_items.c.state == "pending")
+            .group_by(inbox_items.c.context_id)
+            .order_by(sa.func.min(inbox_items.c.created_at))
+        )
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(query)).all()
+        sessions = self._directory.sessions
+        names = await sessions.names([r[0] for r in rows]) if sessions else {}
+        return [
+            {
+                "sessionId": r[0],
+                "sessionName": names.get(r[0], r[0]),
+                "pending": r[1],
+                "oldestCreatedAt": rfc3339(r[2]),
+            }
+            for r in rows
+        ]
+
+    async def _summary(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
+        return {"sessions": await self.summary(caller.agent_id)}
 
     async def _stats(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         query = sa.select(sa.func.count(), sa.func.min(inbox_items.c.created_at)).where(
             inbox_items.c.agent_id == caller.agent_id, inbox_items.c.state == "pending"
         )
+        sessions = await self._sessions(caller, params)
+        if sessions is not None:
+            query = query.where(inbox_items.c.context_id.in_(sessions))
         async with self._engine.connect() as conn:
             count, oldest = (await conn.execute(query)).one()
         result: dict[str, Any] = {"pending": count}
@@ -344,7 +412,7 @@ class Inbox:
     def extension(self) -> Extension:
         return Extension(
             uri=URI,
-            description="Hosts agents without a public URL and queues requests for them",
+            description="Hosts devices without a public URL and queues requests for them",
             params={
                 "heartbeatSeconds": self.heartbeat_seconds,
                 "maxDeliveryAttempts": self.max_delivery_attempts,
@@ -356,6 +424,7 @@ class Inbox:
                 Method("inbox/Ack", self._ack, scope=SELF),
                 Method("inbox/Update", self._update, scope=SELF),
                 Method("inbox/Stats", self._stats, scope=SELF),
+                Method("inbox/Summary", self._summary, scope=SELF),
             ],
             routes=self.hosted_routes(),
         )
@@ -412,14 +481,24 @@ class _HostedPlugin(ServerPlugin):
         except ExtError:
             target = None  # an ambiguous label; hosted paths take a device ID
         message: Any = getattr(request.payload, "message", None)
+        if message is not None and not message.context_id:
+            raise SessionRequiredError("create or join a session and send with its ID as contextId")
+        if message is not None and not await is_participant(
+            self._directory.engine, message.context_id, caller.agent_id
+        ):
+            raise NotInSessionError("session not found")
         handoff = message.metadata.fields.get("handoff") if message is not None else None
-        if handoff is not None and handoff.struct_value.fields["toContextOwner"].bool_value:
-            target = await owner_of(self._directory.engine, message.context_id)
+        if handoff is not None and handoff.struct_value.fields["toLead"].bool_value:
+            target = await lead_of(self._directory.engine, message.context_id)
         # Missing and unreachable agents fail the same way, so ids cannot be probed.
         if target is None or target == caller.agent_id or not await self._directory.can_see(caller, target):
             raise InsufficientScopeError("agent not reachable")
         if await self._directory.card(target) is None:
             raise InsufficientScopeError("agent not reachable")
+        if message is not None and not await is_participant(
+            self._directory.engine, message.context_id, target
+        ):
+            raise NotInSessionError("target device is not a member of the session")
         state["target"] = target
         if request.method == "send_message":
             # The hub cannot wait for an agent that may be offline.
@@ -458,8 +537,6 @@ class HostedExecutor(AgentExecutor):
             task = new_task_from_user_message(context.message)
             # Stored before the item is queued, so a fast agent can update it at once.
             await self._inbox._tasks.save(task, ServerCallContext(user=_Owner(sender)))
-        await add_participants(self._inbox.engine, task.context_id, [sender, target])
-        await claim_context(self._inbox.engine, task.context_id, target)
         channel: asyncio.Queue[TaskStatusUpdateEvent | TaskArtifactUpdateEvent] = asyncio.Queue()
         self._inbox._live[task.id] = channel
         try:

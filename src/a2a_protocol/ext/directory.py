@@ -18,7 +18,7 @@ from a2a_protocol.auth.cards import sign_card
 from a2a_protocol.auth.keys import AgentKey
 from a2a_protocol.auth.scopes import ADMIN, DIRECTORY_READ
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
-from a2a_protocol.server.sql import agents, clients, devices, group_members, owners
+from a2a_protocol.server.sql import agents, clients, devices, owners, session_members
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1"
 INBOX_URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1"
@@ -66,22 +66,23 @@ class Directory:
         self.hub_url = hub_url.rstrip("/")
         self._key = signing_key
         self.presence: PresenceLookup | None = None
-
-    async def groups_of(self, agent_id: str) -> set[str]:
-        async with self._engine.connect() as conn:
-            rows = await conn.execute(
-                sa.select(group_members.c.group_name).where(group_members.c.agent_id == agent_id)
-            )
-            return set(rows.scalars())
+        self.sessions: Any = None  # the session extension, set by the hub; resolves session names
 
     async def visible_ids(self, caller: Caller) -> list[str]:
-        """Enabled devices of the caller's owner; admins see every client, disabled ones too."""
+        """Enabled devices of the caller's owner or sharing a session with it; admins see every
+        client, disabled ones too."""
         query = sa.select(clients.c.agent_id).order_by(clients.c.agent_id)
         if not caller.has(ADMIN):
             mine = sa.select(devices.c.owner_id).where(devices.c.device_id == caller.agent_id)
             peers = sa.select(devices.c.device_id).where(devices.c.owner_id.in_(mine))
-            # shortcut: devices sharing a session with the caller join this list in M11.
-            query = query.where(clients.c.disabled.is_(False), clients.c.agent_id.in_(peers))
+            joined = sa.select(session_members.c.context_id).where(
+                session_members.c.agent_id == caller.agent_id
+            )
+            shared = sa.select(session_members.c.agent_id).where(session_members.c.context_id.in_(joined))
+            query = query.where(
+                clients.c.disabled.is_(False),
+                sa.or_(clients.c.agent_id.in_(peers), clients.c.agent_id.in_(shared)),
+            )
         async with self._engine.connect() as conn:
             return list((await conn.execute(query)).scalars())
 
@@ -168,7 +169,17 @@ class Directory:
             card.capabilities.extensions.append(AgentExtension(uri=INBOX_URI, params=params))
         return sign_card(card, self._key)
 
-    async def entry(self, agent_id: str) -> dict[str, Any]:
+    async def shared_sessions(self, a: str, b: str) -> list[str]:
+        mine = sa.select(session_members.c.context_id).where(session_members.c.agent_id == a)
+        query = (
+            sa.select(session_members.c.context_id)
+            .where(session_members.c.agent_id == b, session_members.c.context_id.in_(mine))
+            .order_by(session_members.c.context_id)
+        )
+        async with self._engine.connect() as conn:
+            return list((await conn.execute(query)).scalars())
+
+    async def entry(self, agent_id: str, caller: Caller | None = None) -> dict[str, Any]:
         query = (
             sa.select(owners.c.owner_id, owners.c.handle)
             .join(devices, devices.c.owner_id == owners.c.owner_id)
@@ -188,7 +199,7 @@ class Directory:
             "card": MessageToDict(card) if card is not None else None,
             "cardUrl": f"{self.hub_url}/agents/{agent_id}/.well-known/agent-card.json",
             "hosted": True,
-            "sharedSessions": [],
+            "sharedSessions": await self.shared_sessions(caller.agent_id, agent_id) if caller else [],
             "presence": presence,
             "updatedAt": rfc3339(row.updated_at if row is not None else 0),
         }
@@ -201,18 +212,26 @@ class Directory:
             await conn.execute(agents.delete().where(agents.c.agent_id == agent_id))
             await conn.execute(agents.insert().values(agent_id=agent_id, card=card, updated_at=time.time()))
 
-    async def set_groups(self, agent_id: str, groups: set[str]) -> None:
-        async with self._engine.begin() as conn:
-            await conn.execute(group_members.delete().where(group_members.c.agent_id == agent_id))
-            if groups:
-                await conn.execute(
-                    group_members.insert(), [{"group_name": g, "agent_id": agent_id} for g in groups]
-                )
-
     async def _list(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         size, offset = page_bounds(params)
         query = str(params.get("query", "")).lower()
-        entries = [await self.entry(i) for i in await self.visible_ids(caller)]
+        ids = await self.visible_ids(caller)
+        if params.get("session"):
+            if self.sessions is None:
+                raise not_found()
+            session_id = await self.sessions.resolve(caller, params["session"])
+            async with self._engine.connect() as conn:
+                members = set(
+                    (
+                        await conn.execute(
+                            sa.select(session_members.c.agent_id).where(
+                                session_members.c.context_id == session_id
+                            )
+                        )
+                    ).scalars()
+                )
+            ids = [i for i in ids if i in members]
+        entries = [await self.entry(i, caller) for i in ids]
         entries.sort(key=lambda e: e["deviceName"])
         if query:
             entries = [e for e in entries if query in _haystack(e)]
@@ -224,7 +243,7 @@ class Directory:
         return result
 
     async def _get(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        return await self.entry(await self.resolve_visible(caller, str(params.get("device", ""))))
+        return await self.entry(await self.resolve_visible(caller, str(params.get("device", ""))), caller)
 
     async def _resolve(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         entries: list[dict[str, Any]] = []
@@ -232,7 +251,7 @@ class Directory:
         unclear: list[dict[str, Any]] = []
         for name in params.get("devices", []):
             try:
-                entries.append(await self.entry(await self.resolve_visible(caller, str(name))))
+                entries.append(await self.entry(await self.resolve_visible(caller, str(name)), caller))
             except ExtError as e:
                 if e.code == 4010:
                     unclear.append({"value": name, "candidates": e.data["candidates"]})

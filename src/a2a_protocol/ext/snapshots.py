@@ -14,7 +14,8 @@ from a2a_protocol.auth.scopes import TASKS_READ, TASKS_SEND
 from a2a_protocol.ext.directory import next_token, page_bounds, rfc3339
 from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
-from a2a_protocol.server.sql import add_participants, context_participants, snapshots
+from a2a_protocol.server.sql import session_members as context_participants
+from a2a_protocol.server.sql import snapshots
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/context-snapshot/v1"
 MEDIA_TYPE = "application/vnd.a2a.context-snapshot+markdown"
@@ -75,7 +76,7 @@ class Snapshots:
         if (pattern := find_secret(markdown)) is not None:
             raise ExtError(4163, 422, "possible secret in the snapshot", {"pattern": pattern})
         members = await self._participants(context_id)
-        if members and members.get(author) not in ("owner", "participant"):
+        if author not in members:
             raise ExtError(4160, 404, "context not found")
         latest = await self.latest_version(context_id)
         if parent != latest:
@@ -97,7 +98,6 @@ class Snapshots:
                 )
         except IntegrityError as e:
             raise ExtError(4161, 409, "parentVersion is stale", {"latestVersion": version}) from e
-        await add_participants(self._engine, context_id, [author])
         data = {"contextId": context_id, "version": version, "author": author}
         for agent_id in members:
             if agent_id != author:

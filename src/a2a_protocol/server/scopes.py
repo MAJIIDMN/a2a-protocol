@@ -29,14 +29,26 @@ class InsufficientScopeError(errors.A2AError):
     message = "Token lacks the scope this method needs"
 
 
-# The SDK maps error classes to codes through these tables, so a new error has to be added to each.
-# a2a-sdk is pinned to one minor version and tests cover both bindings.
-errors.JSON_RPC_ERROR_CODE_MAP[InsufficientScopeError] = 4003
-errors.A2A_ERROR_MAPPING[InsufficientScopeError] = errors.ErrorMapping(
-    403, "PERMISSION_DENIED", "INSUFFICIENT_SCOPE"
-)
-errors.A2A_ERROR_REASONS[InsufficientScopeError] = "INSUFFICIENT_SCOPE"
-response_helpers.EXCEPTION_MAP[InsufficientScopeError] = JSONRPCError
+class SessionRequiredError(errors.A2AError):
+    message = "Messages need a session ID as contextId"
+
+
+class NotInSessionError(errors.A2AError):
+    message = "Sender and target must both be members of the session"
+
+
+def _register(cls: type[errors.A2AError], code: int, status: int, grpc: str, reason: str) -> None:
+    # The SDK maps error classes to codes through these tables, so a new error has to be added to each.
+    # a2a-sdk is pinned to one minor version and tests cover both bindings.
+    errors.JSON_RPC_ERROR_CODE_MAP[cls] = code
+    errors.A2A_ERROR_MAPPING[cls] = errors.ErrorMapping(status, grpc, reason)
+    errors.A2A_ERROR_REASONS[cls] = reason
+    response_helpers.EXCEPTION_MAP[cls] = JSONRPCError
+
+
+_register(InsufficientScopeError, 4003, 403, "PERMISSION_DENIED", "INSUFFICIENT_SCOPE")
+_register(SessionRequiredError, 4285, 400, "INVALID_ARGUMENT", "SESSION_REQUIRED")
+_register(NotInSessionError, 4283, 403, "PERMISSION_DENIED", "NOT_IN_SESSION")
 
 
 class ScopePlugin(ServerPlugin):

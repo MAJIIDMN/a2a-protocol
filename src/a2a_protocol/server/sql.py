@@ -63,13 +63,6 @@ agents = sa.Table(
     sa.Column("updated_at", sa.Double, nullable=False),
 )
 
-group_members = sa.Table(
-    "group_members",
-    metadata,
-    sa.Column("group_name", sa.String(200), primary_key=True),
-    sa.Column("agent_id", sa.String(200), primary_key=True, index=True),
-)
-
 owners = sa.Table(
     "owners",
     metadata,
@@ -116,6 +109,8 @@ inbox_items = sa.Table(
     sa.Column("created_at", sa.Double, nullable=False),
     sa.Column("attempts", sa.Integer, nullable=False, default=0),
     sa.Column("state", sa.String(16), nullable=False, default="pending"),
+    sa.Column("claimed_by", sa.String(200), nullable=True),
+    sa.Column("claimed_at", sa.Double, nullable=True),
     sa.Index("ix_inbox_items_agent_state", "agent_id", "state"),
 )
 
@@ -145,19 +140,38 @@ files = sa.Table(
     sa.Column("completed_at", sa.Double, nullable=True),
 )
 
-context_participants = sa.Table(
-    "context_participants",
+sessions = sa.Table(
+    "sessions",
     metadata,
-    sa.Column("context_id", sa.String(200), primary_key=True),
-    sa.Column("agent_id", sa.String(200), primary_key=True),
-    sa.Column("role", sa.String(16), nullable=False, server_default="participant"),
+    sa.Column("session_id", sa.String(16), primary_key=True),
+    sa.Column("owner_id", sa.String(16), sa.ForeignKey("owners.owner_id"), nullable=False),
+    sa.Column("slug", sa.String(63), nullable=False),
+    sa.Column("owner_device", sa.String(200), nullable=True),
+    sa.Column("lead_device", sa.String(200), nullable=True),
+    sa.Column("created_at", sa.Double, nullable=False),
+    sa.Column("code_hash", sa.String(64), nullable=True, unique=True),
+    sa.Column("code_created_at", sa.Double, nullable=True),
+    sa.Column("code_expires_at", sa.Double, nullable=True),
+    sa.UniqueConstraint("owner_id", "slug", name="uq_sessions_owner_slug"),
 )
 
-context_owners = sa.Table(
-    "context_owners",
+# A session is the A2A context, so members are keyed by context_id as the extensions call it.
+session_members = sa.Table(
+    "session_members",
     metadata,
-    sa.Column("context_id", sa.String(200), primary_key=True),
-    sa.Column("owner", sa.String(200), nullable=False),
+    sa.Column("context_id", sa.String(16), sa.ForeignKey("sessions.session_id"), primary_key=True),
+    sa.Column("agent_id", sa.String(200), primary_key=True, index=True),
+    sa.Column("role", sa.String(16), nullable=False),
+    sa.Column("joined_at", sa.Double, nullable=False),
+)
+
+session_revocations = sa.Table(
+    "session_revocations",
+    metadata,
+    sa.Column("context_id", sa.String(16), sa.ForeignKey("sessions.session_id"), primary_key=True),
+    sa.Column("agent_id", sa.String(200), primary_key=True),
+    sa.Column("revoked_at", sa.Double, nullable=False),
+    sa.Column("revoked_by", sa.String(200), nullable=False),
 )
 
 approvals = sa.Table(
@@ -211,24 +225,6 @@ handoff_offers = sa.Table(
     sa.Column("note", sa.Text, nullable=True),
     sa.Column("state", sa.String(16), nullable=False),
     sa.Column("expires_at", sa.Double, nullable=False),
-)
-
-groups = sa.Table(
-    "groups",
-    metadata,
-    sa.Column("group_id", sa.String(200), primary_key=True),
-    sa.Column("description", sa.Text, nullable=False, server_default=""),
-    sa.Column("send_policy", sa.String(16), nullable=False, server_default="members"),
-)
-
-group_sends = sa.Table(
-    "group_sends",
-    metadata,
-    sa.Column("group_send_id", sa.String(64), primary_key=True),
-    sa.Column("agent_id", sa.String(200), primary_key=True),
-    sa.Column("task_id", sa.String(200), nullable=False),
-    sa.Column("sender", sa.String(200), nullable=False),
-    sa.Column("group_id", sa.String(200), nullable=False),
 )
 
 
@@ -334,45 +330,20 @@ async def migrate(engine: AsyncEngine, revision: str = "head", *, downgrade: boo
         await conn.run_sync(lambda connection: step(_alembic_config(connection), revision))
 
 
-async def add_participants(engine: AsyncEngine, context_id: str, agent_ids: Iterable[str]) -> None:
-    async with engine.begin() as conn:
-        known = set(
-            (
-                await conn.execute(
-                    sa.select(context_participants.c.agent_id).where(
-                        context_participants.c.context_id == context_id
-                    )
-                )
-            ).scalars()
-        )
-        rows = [{"context_id": context_id, "agent_id": a} for a in set(agent_ids) - known]
-        if rows:
-            await conn.execute(context_participants.insert(), rows)
-
-
 async def is_participant(engine: AsyncEngine, context_id: str, agent_id: str) -> bool:
-    query = sa.select(context_participants.c.agent_id).where(
-        context_participants.c.context_id == context_id, context_participants.c.agent_id == agent_id
+    """True when the device is a member of the session."""
+    query = sa.select(session_members.c.agent_id).where(
+        session_members.c.context_id == context_id, session_members.c.agent_id == agent_id
     )
     async with engine.connect() as conn:
         return (await conn.execute(query)).first() is not None
 
 
-async def owner_of(engine: AsyncEngine, context_id: str) -> str | None:
-    query = sa.select(context_owners.c.owner).where(context_owners.c.context_id == context_id)
+async def lead_of(engine: AsyncEngine, context_id: str) -> str | None:
+    query = sa.select(sessions.c.lead_device).where(sessions.c.session_id == context_id)
     async with engine.connect() as conn:
-        owner = (await conn.execute(query)).scalar()
-    return str(owner) if owner is not None else None
-
-
-async def claim_context(engine: AsyncEngine, context_id: str, owner: str) -> None:
-    """The first agent to receive a message in a context owns it."""
-    if await owner_of(engine, context_id) is None:
-        try:
-            async with engine.begin() as conn:
-                await conn.execute(context_owners.insert().values(context_id=context_id, owner=owner))
-        except IntegrityError:
-            pass
+        lead = (await conn.execute(query)).scalar()
+    return str(lead) if lead is not None else None
 
 
 async def audit(

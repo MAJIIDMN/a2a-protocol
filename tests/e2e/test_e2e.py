@@ -35,17 +35,24 @@ class Live:
         self.hub, self.url, self.tmp = hub, url, tmp
         self.clients: list[HubClient] = []
         self.owner = ""
+        self.session = ""
 
-    async def client(
-        self, agent_id: str, scopes: set[str] | None = None, groups: set[str] | None = None
-    ) -> HubClient:
+    async def client(self, agent_id: str, scopes: set[str] | None = None) -> HubClient:
         key = AgentKey.generate(kid=agent_id)
         granted = scopes if scopes is not None else STANDARD_SCOPES - {"admin", "approve"}
         await self.device(agent_id, key, granted)
-        await self.hub.directory.set_groups(agent_id, groups or {"all"})
-        client = HubClient(self.url, key, httpx.AsyncClient(timeout=httpx.Timeout(10, read=None)))
+        await self.join(agent_id)
+        client = HubClient(
+            self.url, key, httpx.AsyncClient(timeout=httpx.Timeout(10, read=None)), session=self.session
+        )
         self.clients.append(client)
         return client
+
+    async def join(self, agent_id: str) -> None:
+        """Puts every test device in one session, the first device owning it."""
+        if not self.session:
+            self.session = (await self.hub.sessions.create(agent_id, "e2e"))["session"]["sessionId"]
+        await self.hub.sessions.add_member(self.session, agent_id)
 
     async def device(self, agent_id: str, key: AgentKey, scopes: set[str]) -> None:
         """Registers `agent_id` as a device (ID and label alike) of one test owner."""
@@ -162,7 +169,7 @@ async def test_mcp_session_sends_and_answers(live: Live) -> None:
 
     assert items[0]["message"]["parts"][0]["text"] == "ping"
     assert done["artifacts"][0]["parts"][0]["text"] == "pong"
-    assert len(tools) == 14
+    assert len(tools) == 13
 
 
 async def test_ten_megabyte_file_goes_through_the_artifact_store(live: Live) -> None:
@@ -210,7 +217,7 @@ async def test_hook_speaks_only_when_something_new_waits(
     a = await live.client("laptop.a")
     key = AgentKey.generate(kid="vps.b")
     await live.device("vps.b", key, STANDARD_SCOPES - {"admin"})
-    await live.hub.directory.set_groups("vps.b", {"all"})
+    await live.join("vps.b")
     key.save(tmp_path / "b.pem")
     config = tmp_path / "config.yaml"
     config.write_text(f"hub: {live.url}\nagent_id: vps.b\nkey_file: {tmp_path / 'b.pem'}\n")
