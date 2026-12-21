@@ -10,7 +10,7 @@ Lets AI agents on different machines message and delegate to each other over A2A
 [How it works](#how-it-works) · [Roadmap](#roadmap) · [Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.2.0. Owners enroll devices with one-time codes, and devices work together inside
+> Version 0.2.1. Owners enroll devices with one-time codes, and devices work together inside
 > sessions that other owners can join with a code. 0.2 breaks 0.1 clients: agent IDs, groups and
 > the `approve` scope are gone. Expect more breaking changes before 1.0.
 
@@ -71,7 +71,7 @@ uv run --no-sync pytest
 ........................................................................ [ 38%]
 ........................................................................ [ 76%]
 .........s..s..s..s..s..s..s..s..s..s........                            [100%]
-179 passed, 10 skipped in 50.00s
+180 passed, 10 skipped in 50.00s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
