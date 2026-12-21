@@ -35,3 +35,14 @@ def test_rules_block_is_written_once_and_updated_in_place(
     assert text.startswith("# My rules\n\nKeep this.\n")
     assert text.count("<!-- A2A_START -->") == 1 and text.count("<!-- A2A_END -->") == 1
     assert "a2a_whoami" in text and "a2a_whoami" in capsys.readouterr().out
+
+
+def test_worker_reports_a_policy_mistake_in_one_line(tmp_path: Path) -> None:
+    policy = tmp_path / "worker.yaml"
+    policy.write_text(
+        "hub: https://hub.test\ndevice_id: dev_x\nmode: auto_run\nsessions: [a/b]\n"
+        "runner:\n  type: command\n  preset: codex\n"
+    )
+
+    with pytest.raises(SystemExit, match="unrestricted"):
+        main(["worker", str(policy)])

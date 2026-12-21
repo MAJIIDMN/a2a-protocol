@@ -425,8 +425,12 @@ def parser() -> argparse.ArgumentParser:
 
 
 async def _worker(path: Path) -> None:
-    from a2a_protocol.worker import run_worker
+    from a2a_protocol.worker import WorkerConfig, run_worker
 
+    try:
+        WorkerConfig.load(path)  # a policy mistake gets one line, not a traceback
+    except (OSError, ValueError, KeyError) as e:
+        raise SystemExit(f"a2a: bad worker policy {path}: {e}") from None
     await run_worker(path)
 
 
