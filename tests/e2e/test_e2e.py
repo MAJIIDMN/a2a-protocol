@@ -333,3 +333,14 @@ async def test_an_open_mcp_session_keeps_the_device_online(live: Live) -> None:
         during = await status()
 
     assert before == "offline" and during == "busy"
+
+
+async def test_whoami_tells_a_harness_without_hooks_what_waits(live: Live) -> None:
+    a, b = await live.client("laptop.a"), await live.client("vps.b")
+    await a.send("vps.b", "one")
+    await a.send("vps.b", "two")
+
+    seen = (await create_server(lambda: b).call_tool("a2a_whoami", {})).structured_content
+
+    assert seen is not None and seen["pendingApprovals"] == 0
+    assert [w["pending"] for w in seen["waiting"]] == [2]

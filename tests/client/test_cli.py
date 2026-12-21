@@ -19,3 +19,19 @@ def test_hook_never_fails_the_session(tmp_path: Path, capsys: pytest.CaptureFixt
     code = main(["--config", str(tmp_path / "missing.yaml"), "hook"])
 
     assert code == 0 and capsys.readouterr().out == ""
+
+
+def test_rules_block_is_written_once_and_updated_in_place(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rules = tmp_path / "AGENTS.md"
+    rules.write_text("# My rules\n\nKeep this.\n")
+
+    main(["rules", "--write", str(rules)])
+    main(["rules", "--write", str(rules)])
+    main(["rules"])
+    text = rules.read_text()
+
+    assert text.startswith("# My rules\n\nKeep this.\n")
+    assert text.count("<!-- A2A_START -->") == 1 and text.count("<!-- A2A_END -->") == 1
+    assert "a2a_whoami" in text and "a2a_whoami" in capsys.readouterr().out
