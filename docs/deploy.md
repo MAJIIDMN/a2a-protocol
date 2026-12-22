@@ -36,8 +36,10 @@ A2A_FILE_SECRET_FILE=/var/lib/a2a/file-secret
 A2A_FILE_DIR=/var/lib/a2a/files
 ```
 
-The signing key and the file secret are created on the first start. Back them up with the
-database: a new signing key logs every device out, and a new file secret breaks file links.
+The signing key, the Web Push key (`vapid.pem`, next to the signing key, or
+`A2A_VAPID_KEY_FILE`) and the file secret are created on the first start. Back them up with the
+database: a new signing key logs every device out, a new file secret breaks file links, and a new
+Web Push key stops notifications until each browser turns them on again.
 
 ## 4. systemd
 

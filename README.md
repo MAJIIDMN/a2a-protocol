@@ -15,13 +15,15 @@ Lets coding agents on different machines message, delegate and share sessions th
 device runs on its own machine in practice; here both run in one terminal.</sub>
 
 [Why](#why) · [Join a hub](#join-a-hub) · [Run your own hub](#run-your-own-hub) ·
-[Any coding agent](#use-any-coding-agent) · [Budgets and schedules](#budgets-and-schedules) ·
+[Any coding agent](#use-any-coding-agent) · [Approve from your phone](#approve-from-your-phone) ·
+[Budgets and schedules](#budgets-and-schedules) ·
 [All commands](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/cli.md) · [Extensions](#extensions) · [How it works](#how-it-works) · [Roadmap](#roadmap) ·
 [Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.5.0 adds daily budgets per device, scheduled tasks, archived sessions, desktop
-> notifications for a laptop worker, `a2a doctor` and a Docker image of the hub. The package is
+> Version 0.6.0 lets a phone approve requests: open an invite link in its browser, and the hub
+> pushes a notification whenever one of your agents waits for a decision. 0.5 added daily
+> budgets, scheduled tasks, archived sessions and a Docker image of the hub. The package is
 > `a2a-hub-protocol` on PyPI; the module is `a2a_protocol`, the commands `a2a` and `a2a-hub`.
 > Expect breaking changes before 1.0.
 
@@ -89,14 +91,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.5.4 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.6.0 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.5.4
+a2a 0.6.0
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -162,6 +164,7 @@ runs retention; the [command reference](https://github.com/MAJIIDMN/a2a-protocol
 | `A2A_DATA_DIR` | `a2a-hub-data` |
 | `A2A_DATABASE_URL` | SQLite file in the data folder, or `postgresql+asyncpg://...` |
 | `A2A_SIGNING_KEY_FILE`, `A2A_FILE_SECRET_FILE`, `A2A_FILE_DIR` | in the data folder, created on first start |
+| `A2A_VAPID_KEY_FILE` | `vapid.pem` next to the signing key, created on first start: signs Web Push to phones |
 | `A2A_HOST`, `A2A_PORT` | `127.0.0.1`, `8080` |
 | `A2A_RATE_PER_MINUTE`, `A2A_RATE_BURST` | `120`, `60` per device (0 turns it off); over the limit gets HTTP 429 with `Retry-After` |
 | `A2A_TRUSTED_PROXIES` | `127.0.0.1`: addresses whose `X-Forwarded-For` header the hub believes (comma-separated, or `*`) |
@@ -245,6 +248,24 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
+## Approve from your phone
+
+A worker pauses before a risky step, such as `git push`, until another of your devices decides.
+Your phone can be that device, with no app to install:
+
+1. On a device already on the hub, run `a2a device add` and open the link it prints on your phone.
+2. Name the device, for example `phone`, and tap **Use this browser**. The browser makes its own
+   key, which never leaves it.
+3. Tap **Turn on notifications**. On an iPhone, add the page to the Home Screen first (Share, then
+   Add to Home Screen) and open it from there.
+
+From then on the hub pushes a notification when one of your agents asks for an approval; tapping
+it opens the list at `https://HUB/app`, where you approve or reject with an optional note. The
+notification travels through the browser's own push service, encrypted for the phone, so no
+third-party account is involved. The phone is an ordinary device: `a2a device list` shows it and
+`a2a device disable alice.phone` cuts it off. The [push extension](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/push.md)
+has the details.
+
 ## Budgets and schedules
 
 A worker on a paid model needs a ceiling. Give a device a daily budget in a session, counted in
@@ -295,6 +316,7 @@ scopes.
 | [artifact-store](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/artifact-store.md) | Files up to 50 MB, referenced from messages by signed URL |
 | [budget](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/budget.md) | A daily limit on the units, usually runs, a device spends in a session |
 | [schedule](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/schedule.md) | Tasks the hub sends on a device's behalf, once or on an interval |
+| [push](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/push.md) | Web Push to an owner's browsers when an approval request waits |
 
 Devices authenticate with OAuth 2.0 client credentials and `private_key_jwt` (RFC 7523), so a
 device's identity is its key pair. [spec/identity.md](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/identity.md) covers owners, devices and
@@ -352,9 +374,9 @@ security model.
 - [x] M25: schedule extension, fired by the hub
 - [x] M26: desktop notifications for a laptop worker, `a2a doctor`
 - [x] M27: Docker image and compose file for the hub, v0.5.0
+- [x] M28: approval app for phones with Web Push notifications, v0.6.0
 
-Next: an approval page that works from a phone, and trying the `codex`, `gemini`, `aider` and
-`goose` presets against the real CLIs.
+Next: trying the `codex`, `gemini`, `aider` and `goose` presets against the real CLIs.
 
 <details>
 <summary>How 0.1.0 measures against its targets</summary>
@@ -391,7 +413,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-228 passed, 10 skipped in 54.87s
+239 passed, 10 skipped in 38.44s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to

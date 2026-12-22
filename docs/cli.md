@@ -148,7 +148,7 @@ Installed with `a2a-hub-protocol[server]`. Settings come from `A2A_*` environmen
 | Command | What it is for |
 | --- | --- |
 | `a2a-hub serve` | Create missing secrets, apply database migrations, then serve the hub. |
-| `a2a-hub init` | Create the signing key and file secret and migrate, without serving. |
+| `a2a-hub init` | Create the signing key, the Web Push key and the file secret and migrate, without serving. |
 | `a2a-hub owner create HANDLE` | Add a person. Prints the invite link (valid once) and the `a2a setup` command for their first device. There is no sign-up: only the admin adds owners. |
 | `a2a-hub owner list` | Every owner and whether it is disabled. |
 | `a2a-hub owner code HANDLE` | A new invite link for an owner with no working device left. |
@@ -207,3 +207,10 @@ only when you tell the agent to; their descriptions say so to the agent.
 | `A2A_KEY` | `a2a` | Key file, so one machine runs several devices; `a2a setup` writes it per agent |
 | `A2A_SESSION` | `a2a` | The current session, over the folder map |
 | `A2A_HUB_URL` and the other `A2A_*` settings | `a2a-hub` | Listed in the [README](../README.md#run-your-own-hub) |
+
+## In a browser
+
+There is no command for a phone: open an invite link from `a2a device add` in its browser. The page
+enrolls the browser as a device; afterwards `/app` on the hub lists the requests waiting for you,
+approves or rejects them, and turns on notifications. See
+[README: Approve from your phone](../README.md#approve-from-your-phone).

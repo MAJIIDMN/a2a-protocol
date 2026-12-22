@@ -38,7 +38,7 @@ rotates the code, revokes members, renames, transfers and archives the session.
 |---|---|---|
 | `auth` | Key handling, `private_key_jwt` client assertions, token cache with early renewal, a small OAuth 2.0 authorization server, request middleware, Agent Card signing and verification | `a2a-sdk[signing]` |
 | `ext` | One module per extension. Each exposes its `AgentExtension` declaration, server handlers and client helpers | `auth`, `server` storage |
-| `server` | App factory that mounts the SDK's JSON-RPC and REST routes, the extension routes, storage (SQLite or PostgreSQL through SQLAlchemy), authorization rules and size limits; the `a2a-hub` command (serve, owners, devices, keys, sessions, retention) with settings from the environment. Installed with the `server` extra | `a2a-sdk[http-server,sql]`, `alembic`, `uvicorn` |
+| `server` | App factory that mounts the SDK's JSON-RPC and REST routes, the extension routes, storage (SQLite or PostgreSQL through SQLAlchemy), authorization rules and size limits; the approval web app for phones (`server/web`); the `a2a-hub` command (serve, owners, devices, keys, sessions, retention) with settings from the environment. Installed with the `server` extra | `a2a-sdk[http-server,sql]`, `alembic`, `uvicorn` |
 | `client` | Hub client over httpx: tokens, the folder's current session, extension calls, messages to hosted devices, a reconnecting inbox stream and verified card lookup | `auth` |
 | `worker` | Long-running loop that reads a device's inbox for the sessions its policy lists and runs each task through a runner: Claude Code, OpenCode, or any CLI agent from a command template. Spends one unit of the device's budget per run, and can raise desktop notifications for what waits for a person | `client` |
 | `mcp` | MCP server that turns A2A operations into tools for coding agents | `client` |
@@ -89,6 +89,11 @@ admits nobody without a code, and only its admin creates owners.
 - **The hub sends scheduled tasks as the creator.** A schedule run is an ordinary task from the
   creator, sent by the hub's sweep loop, so it needs no new delivery path and can do no more than
   the creator could by hand. Membership is checked again before each run.
+- **A phone is a device, not a login.** The approval app enrolls the browser with an invite link
+  and a WebCrypto key that cannot be copied out, then signs client assertions like any device. The
+  hub needs no passwords or sessions for people, and `a2a device disable` cuts a lost phone off.
+  Notifications use Web Push with the browser's own push service, so a hub needs no account with a
+  third party.
 - **Session state is an artifact.** A context snapshot is a versioned artifact attached to a
   session. Code stays in git and project rules stay in `AGENTS.md`; the library does not try
   to be a shared memory.
