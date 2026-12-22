@@ -126,6 +126,7 @@ a2a session archive alice/old-plans      # hide a finished session; --restore br
 
 Every command, option and MCP tool, with what each is for, is in the
 [command reference](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/cli.md); `a2a COMMAND --help` prints the same options.
+For Tab completion, run `a2a completion bash >> ~/.bashrc` once (or `zsh`, `fish`).
 
 `a2a mcp` serves the same operations as 30 MCP tools (`a2a_send`, `a2a_inbox`,
 `a2a_session_join`, `a2a_budget`, `a2a_schedule_create`, ...); `uvx a2a-hub-protocol` starts it too. The session

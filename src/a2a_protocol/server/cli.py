@@ -18,6 +18,8 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.applications import Starlette
 
 from a2a_protocol.auth import AgentKey
+from a2a_protocol.completion import SHELLS
+from a2a_protocol.completion import script as completion_script
 from a2a_protocol.server.hub import Hub, create_hub
 from a2a_protocol.server.settings import Settings
 from a2a_protocol.server.sql import audit, devices, migrate
@@ -120,6 +122,8 @@ def parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="create missing secrets, migrate the database, then serve the hub")
     sub.add_parser("init", help="create the signing key, Web Push key and file secret, then migrate")
+    s = sub.add_parser("completion", help="print a Tab-completion script for your shell")
+    s.add_argument("shell", choices=SHELLS, help="the shell to print the script for")
 
     owner = sub.add_parser("owner", help="people who own devices").add_subparsers(dest="op", required=True)
     s = owner.add_parser("create", help="create an owner and print the invite link for their first device")
@@ -204,6 +208,9 @@ def serve(settings: Settings) -> None:
 
 def main(argv: list[str] | None = None, settings: Settings | None = None) -> int:
     args = parser().parse_args(argv)
+    if args.command == "completion":
+        print(completion_script(parser(), args.shell), end="")
+        return 0
     settings = settings or Settings.from_env()
     if args.command == "serve":
         serve(settings)

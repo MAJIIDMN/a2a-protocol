@@ -19,6 +19,8 @@ import yaml
 from a2a_protocol.auth import AgentKey
 from a2a_protocol.cli import doctor, setup
 from a2a_protocol.client import DEFAULT_CONFIG, DEFAULT_KEY, ClientConfig, HubClient, parse_invite
+from a2a_protocol.completion import SHELLS
+from a2a_protocol.completion import script as completion_script
 
 Command = Callable[[HubClient, argparse.Namespace], Awaitable[Any]]
 
@@ -558,6 +560,10 @@ def parser() -> argparse.ArgumentParser:
     s = sub.add_parser("hook", help="Claude Code hook: print what waits in the hub")
     s.add_argument("--event", default="UserPromptSubmit", help="the hook event Claude Code runs it for")
     s.set_defaults(run=_hook, quiet=True)
+
+    s = sub.add_parser("completion", help="print a Tab-completion script for your shell")
+    s.add_argument("shell", choices=SHELLS, help="the shell to print the script for")
+    s.set_defaults(local=lambda a: print(completion_script(parser(), a.shell), end=""))
     return p
 
 

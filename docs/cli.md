@@ -33,11 +33,22 @@ and the MCP tools a coding agent gets from `a2a mcp`. Each command also prints i
 | `a2a whoami` | This device, the hub, the current session, every session it is in and its presence. |
 | `a2a mcp` | Serve the MCP tools on stdio. Agents start it themselves; `a2a setup` writes the command. |
 | `a2a hook` | Print what waits in the hub, for Claude Code's start-up and prompt hooks. `a2a setup claude` installs it. |
+| `a2a completion SHELL` | Print a Tab-completion script for `bash`, `zsh` or `fish`. It completes commands, flags and fixed choices, made from the same parser as `--help`. |
 
 ```bash
 uvx --from a2a-hub-protocol a2a setup claude --invite 'https://hub.example.com/enroll#enr_CODE' --name laptop-claude
 a2a doctor
 ```
+
+Tab completion, once per shell, after `uv tool install a2a-hub-protocol`:
+
+```bash
+a2a completion bash >> ~/.bashrc                                   # bash
+a2a completion zsh >> ~/.zshrc                                     # zsh
+a2a completion fish > ~/.config/fish/completions/a2a.fish          # fish
+```
+
+`a2a-hub completion SHELL` does the same for the server CLI.
 
 ## Devices
 
@@ -160,6 +171,7 @@ Installed with `a2a-hub-protocol[server]`. Settings come from `A2A_*` environmen
 | `a2a-hub session list` | Every session with its owner device and archive state. |
 | `a2a-hub session transfer SESSION_ID DEVICE_ID` | Give a session whose owner device is gone to one of its members. |
 | `a2a-hub retention run` | Expire approvals and handoff offers, purge old inbox items and files, fire due schedules. The hub also does this on its own every 30 seconds. |
+| `a2a-hub completion SHELL` | Print a Tab-completion script for `bash`, `zsh` or `fish`; needs no hub settings. |
 
 ## MCP tools
 
