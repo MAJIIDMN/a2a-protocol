@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0f172a">
+  <title>A2A hub approvals</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <h1>A2A hub</h1>
+    <p id="who" class="muted"></p>
+  </header>
+
+  <main>
+    <p id="status" role="status" aria-live="polite"></p>
+
+    <section id="invite" hidden>
+      <h2>Use this browser as a device</h2>
+      <p>This invite link adds a device to the hub. Make this browser that device to approve
+        requests from your agents here and get notified when one waits.</p>
+      <form id="enroll-form">
+        <label for="label">Device name</label>
+        <input id="label" name="label" value="phone" pattern="[a-z0-9][a-z0-9\-]{0,62}"
+          autocomplete="off" autocapitalize="none" spellcheck="false" required>
+        <p class="muted small">Lowercase letters, digits and hyphens. The device becomes
+          <code>yourhandle.NAME</code>.</p>
+        <button type="submit">Use this browser</button>
+      </form>
+      <details>
+        <summary>Connect a coding agent instead</summary>
+        <p>Run this on the machine, with <code>AGENT</code> one of claude, opencode, antigravity or
+          generic, and this page's link as <code>THIS LINK</code>:</p>
+        <pre>uvx --from a2a-hub-protocol a2a setup AGENT --invite 'THIS LINK' --name MACHINE-AGENT</pre>
+        <p class="small">The link works once. The code after the # never leaves your browser.
+          <a href="https://github.com/MAJIIDMN/a2a-protocol#join-a-hub" rel="noreferrer">Guide</a></p>
+      </details>
+    </section>
+
+    <section id="nodevice" hidden>
+      <h2>No device here yet</h2>
+      <p>Open an invite link in this browser. Make one on a device that is already on the hub:</p>
+      <pre>a2a device add</pre>
+    </section>
+
+    <section id="approvals" hidden>
+      <div class="row">
+        <h2>Waiting for you</h2>
+        <button id="refresh" class="quiet" type="button">Refresh</button>
+      </div>
+      <ul id="requests" class="cards"></ul>
+      <p id="empty" class="muted" hidden>Nothing waits. Requests from your agents show up here.</p>
+    </section>
+
+    <section id="notify" hidden>
+      <h2>Notifications</h2>
+      <p id="notify-text" class="muted"></p>
+      <button id="notify-on" type="button" hidden>Turn on notifications</button>
+      <button id="notify-off" class="quiet" type="button" hidden>Turn off on this browser</button>
+    </section>
+
+    <section id="settings" hidden>
+      <details>
+        <summary>This browser</summary>
+        <p class="small">The key for this device stays in this browser and cannot be copied out.
+          Remove the device from another one with <code>a2a device disable NAME</code>.</p>
+        <button id="forget" class="danger" type="button">Forget this device here</button>
+      </details>
+    </section>
+  </main>
+
+  <template id="request">
+    <li class="card">
+      <p class="action"></p>
+      <p class="summary"></p>
+      <p class="meta muted small"></p>
+      <input class="note" type="text" placeholder="Note (optional)" aria-label="Note for the agent">
+      <div class="buttons">
+        <button class="approve" type="button">Approve</button>
+        <button class="reject danger" type="button">Reject</button>
+      </div>
+    </li>
+  </template>
+</body>
+</html>

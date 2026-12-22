@@ -6,7 +6,7 @@ from __future__ import annotations
 import contextlib
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -51,6 +51,8 @@ class Approvals:
         self._sessions = sessions
         self.default_expiry_seconds = default_expiry_seconds
         self.suggest_grant_after = suggest_grant_after
+        self.request_observers: list[Callable[[str, dict[str, Any]], Awaitable[None]]] = []
+        """Called with the device and the request when a request waits for a human (push uses it)."""
         inbox.status_observers.append(self._observe)
 
     async def _owner(self, device_id: str) -> str | None:
@@ -108,6 +110,14 @@ class Approvals:
             await audit(
                 self._engine, grant.grant_id, "", "approval.grant.used", grant.grant_id, {"taskId": task_id}
             )
+            return
+        view = {
+            **request,
+            "sessionName": (await self._sessions.names([context_id]))[context_id],
+            "requestedByName": (await self._directory.names([agent_id]))[agent_id],
+        }
+        for observer in self.request_observers:
+            await observer(agent_id, view)
 
     async def _view(self, row: Any) -> dict[str, Any]:
         view = {**row.request, "taskId": row.task_id, "contextId": row.context_id, "state": row.state}

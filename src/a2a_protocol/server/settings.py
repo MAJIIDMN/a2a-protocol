@@ -24,6 +24,12 @@ class Settings:
     rate_per_minute: int = 120
     rate_burst: int = 60
     trusted_proxies: str = "127.0.0.1"
+    vapid_key_file: Path | None = None
+    """ES256 key for Web Push; default vapid.pem next to the signing key."""
+
+    @property
+    def vapid_path(self) -> Path:
+        return self.vapid_key_file or self.signing_key_file.parent / "vapid.pem"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
@@ -45,6 +51,7 @@ class Settings:
             rate_per_minute=int(env.get("A2A_RATE_PER_MINUTE", "120")),
             rate_burst=int(env.get("A2A_RATE_BURST", "60")),
             trusted_proxies=env.get("A2A_TRUSTED_PROXIES", "127.0.0.1"),
+            vapid_key_file=Path(env["A2A_VAPID_KEY_FILE"]) if env.get("A2A_VAPID_KEY_FILE") else None,
         )
 
     def hub_config(self) -> HubConfig:
@@ -53,6 +60,7 @@ class Settings:
             signing_key=AgentKey.load(self.signing_key_file, self.signing_key_id),
             file_dir=self.file_dir,
             file_secret=self.file_secret_file.read_bytes().strip(),
+            vapid_key=AgentKey.load(self.vapid_path, "vapid") if self.vapid_path.exists() else None,
             name="a2a hub",
             rate_per_minute=self.rate_per_minute,
             rate_burst=self.rate_burst,

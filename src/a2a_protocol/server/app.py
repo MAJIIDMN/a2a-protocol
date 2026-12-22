@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
+from importlib import resources
 from typing import Any
 
 from a2a.plugins.manager import sequential
@@ -77,14 +78,6 @@ async def _health(request: Request) -> JSONResponse:
 
 
 GUIDE = "https://github.com/MAJIIDMN/a2a-protocol#join-a-hub"
-ENROLL_PAGE = f"""This link invites a new device to an A2A hub. The code after the # stays in your browser.
-
-Connect your coding agent with it (agent: claude, opencode, antigravity or generic):
-
-  uvx --from a2a-hub-protocol a2a setup AGENT --invite 'THIS LINK' --name MACHINE-AGENT
-
-The link works once. Guide: {GUIDE}
-"""
 JOIN_PAGE = f"""This link invites a device to a session on an A2A hub.
 The code after the # stays in your browser.
 
@@ -94,6 +87,37 @@ From a device already on this hub, run:
 
 or give the link to your agent, which joins with the a2a_session_join tool. Guide: {GUIDE}
 """
+
+
+WEB = resources.files("a2a_protocol.server") / "web"
+WEB_FILES = {
+    "/app": ("app.html", "text/html; charset=utf-8"),
+    ENROLL_PATH: ("app.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+}
+WEB_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
+        "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-cache",
+}
+
+
+def _web_file(name: str, media_type: str) -> Callable[[Request], Awaitable[Response]]:
+    """The approval app's files; the invite page is the app too, so a browser can enroll itself."""
+    body = (WEB / name).read_bytes()
+
+    async def page(request: Request) -> Response:
+        return Response(body, media_type=media_type, headers=WEB_HEADERS)
+
+    return page
 
 
 def _invite_page(text: str) -> Callable[[Request], Awaitable[Response]]:
@@ -143,7 +167,7 @@ def create_hub_app(
         *create_agent_card_routes(signed, card_url=CARD_PATH),
         token_route(auth_server, path=TOKEN_PATH),
         Route(HEALTH_PATH, _health),
-        Route(ENROLL_PATH, _invite_page(ENROLL_PAGE), methods=["GET"]),
+        *(Route(path, _web_file(*file), methods=["GET"]) for path, file in WEB_FILES.items()),
         Route(JOIN_PATH, _invite_page(JOIN_PAGE), methods=["GET"]),
         Route(JWKS_PATH, _jwks_endpoint([signing_key.public_jwk(), *jwks])),
         # httpx clients with base_url set to the interface URL post to '/a2a/'.
@@ -155,7 +179,7 @@ def create_hub_app(
     app.add_middleware(
         BearerAuthMiddleware,
         verifier=verifier,
-        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH, JWKS_PATH, ENROLL_PATH, JOIN_PATH),
+        public_paths=(CARD_PATH, TOKEN_PATH, HEALTH_PATH, JWKS_PATH, JOIN_PATH, *WEB_FILES),
         public_when=_public,
     )
     app.add_middleware(

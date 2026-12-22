@@ -193,6 +193,16 @@ schedules = sa.Table(
     sa.Column("created_at", sa.Double, nullable=False),
 )
 
+push_subscriptions = sa.Table(
+    "push_subscriptions",
+    metadata,
+    sa.Column("endpoint", sa.String(1024), primary_key=True),
+    sa.Column("agent_id", sa.String(200), nullable=False, index=True),
+    sa.Column("p256dh", sa.String(128), nullable=False),
+    sa.Column("auth", sa.String(64), nullable=False),
+    sa.Column("created_at", sa.Double, nullable=False),
+)
+
 # A session is the A2A context, so members are keyed by context_id as the extensions call it.
 session_members = sa.Table(
     "session_members",

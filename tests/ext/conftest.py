@@ -32,6 +32,7 @@ ALL_EXTENSIONS = ", ".join(
         "session",
         "budget",
         "schedule",
+        "push",
     )
 )
 HEADERS = {"A2A-Version": "1.0", "A2A-Extensions": ALL_EXTENSIONS}
@@ -127,6 +128,7 @@ async def env(request: pytest.FixtureRequest, tmp_path: Path) -> AsyncIterator[E
         signing_key=AgentKey.generate(kid="hub-1"),
         file_dir=tmp_path / "files",
         file_secret=b"test-secret",
+        vapid_key=AgentKey.generate(kid="vapid", alg="ES256"),
         inbox_heartbeat_seconds=0.2,
         max_file_bytes=6 * 1024 * 1024,
     )

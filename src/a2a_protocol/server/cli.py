@@ -94,13 +94,16 @@ async def _retention_run(hub: Hub, a: argparse.Namespace) -> Any:
 
 
 def _init(settings: Settings) -> dict[str, str]:
-    """Creates the signing key and the file-URL secret if they do not exist yet."""
+    """Creates the signing key, the Web Push key and the file-URL secret if they do not exist yet."""
     made = {}
     for folder in (settings.signing_key_file.parent, settings.file_secret_file.parent, settings.file_dir):
         folder.mkdir(parents=True, exist_ok=True)
     if not settings.signing_key_file.exists():
         AgentKey.generate(kid=settings.signing_key_id).save(settings.signing_key_file)
         made["signingKey"] = str(settings.signing_key_file)
+    if not settings.vapid_path.exists():
+        AgentKey.generate(kid="vapid", alg="ES256").save(settings.vapid_path)
+        made["vapidKey"] = str(settings.vapid_path)
     if not settings.file_secret_file.exists():
         fd = os.open(settings.file_secret_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as f:
@@ -116,7 +119,7 @@ def parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="create missing secrets, migrate the database, then serve the hub")
-    sub.add_parser("init", help="create the signing key and file secret, then migrate")
+    sub.add_parser("init", help="create the signing key, Web Push key and file secret, then migrate")
 
     owner = sub.add_parser("owner", help="people who own devices").add_subparsers(dest="op", required=True)
     s = owner.add_parser("create", help="create an owner and print the invite link for their first device")

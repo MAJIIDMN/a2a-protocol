@@ -27,7 +27,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-server = ["a2a-sdk[http-server,sql]>=1.4.1,<1.5", "alembic>=1.14", "uvicorn>=0.34"]
+server = [
+    "a2a-sdk[http-server,sql]>=1.4.1,<1.5",
+    "alembic>=1.14",
+    "http-ece>=1.2",
+    "uvicorn>=0.34",
+]
 postgresql = ["a2a-hub-protocol[server]", "a2a-sdk[postgresql]>=1.4.1,<1.5"]
 
 [project.urls]

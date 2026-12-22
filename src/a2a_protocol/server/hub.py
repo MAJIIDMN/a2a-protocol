@@ -34,6 +34,7 @@ from a2a_protocol.ext.directory import Directory
 from a2a_protocol.ext.handoff import Handoffs
 from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.presence import Presence
+from a2a_protocol.ext.push import Push
 from a2a_protocol.ext.router import Extension
 from a2a_protocol.ext.schedule import Schedules
 from a2a_protocol.ext.session import Sessions
@@ -63,6 +64,8 @@ class HubConfig:
     rate_per_minute: int = 0
     """Requests per minute per agent (or per client address before a token); 0 turns it off."""
     rate_burst: int = 60
+    vapid_key: AgentKey | None = None
+    """ES256 key that signs Web Push requests (VAPID); None turns push notifications off."""
     extra_keys: list[dict[str, object]] = field(default_factory=list)
     """Previous public signing keys still accepted while tokens they signed live out."""
 
@@ -83,6 +86,7 @@ class Hub:
     sessions: Sessions
     budgets: Budgets
     schedules: Schedules
+    push: Push
     extensions: list[Extension]
 
     async def sweep(self) -> dict[str, int]:
@@ -165,6 +169,8 @@ def create_hub(
     handoffs = Handoffs(engine, directory, inbox, snapshots, sessions)
     budgets = Budgets(engine, directory, sessions)
     schedules = Schedules(engine, directory, sessions, inbox)
+    push = Push(engine, base, config.vapid_key)
+    approvals.request_observers.append(push.approval_requested)
 
     async def session_event(
         device: str, sender: str, session_id: str, kind: str, data: dict[str, Any]
@@ -184,6 +190,7 @@ def create_hub(
         handoffs,
         budgets,
         schedules,
+        push,
     )
     extensions = [part.extension() for part in parts] + (more_extensions or [])
     hub: Hub | None = None
@@ -250,6 +257,7 @@ def create_hub(
         sessions,
         budgets,
         schedules,
+        push,
         extensions,
     )
     return hub

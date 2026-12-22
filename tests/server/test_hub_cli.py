@@ -44,6 +44,7 @@ def test_init_creates_secrets_once(settings: Settings, capsys: pytest.CaptureFix
     assert first == {
         "created": {
             "signingKey": str(settings.signing_key_file),
+            "vapidKey": str(settings.vapid_path),
             "fileSecret": str(settings.file_secret_file),
         },
         "migrated": True,
