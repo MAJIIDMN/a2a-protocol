@@ -22,8 +22,8 @@ device runs on its own machine in practice; here both run in one terminal.</sub>
 
 > [!NOTE]
 > Version 0.6.0 lets a phone approve requests: open an invite link in its browser, and the hub
-> pushes a notification whenever one of your agents waits for a decision. 0.6.1 adds Tab
-> completion (`a2a completion bash`) and moves the license to Apache-2.0. 0.5 added daily
+> pushes a notification whenever one of your agents waits for a decision. 0.6.1 added Tab
+> completion (`a2a completion bash`) and moved the license to Apache-2.0. 0.5 added daily
 > budgets, scheduled tasks, archived sessions and a Docker image of the hub. The package is
 > `a2a-hub-protocol` on PyPI; the module is `a2a_protocol`, the commands `a2a` and `a2a-hub`.
 > Expect breaking changes before 1.0.
@@ -92,14 +92,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.6.1 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.6.2 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.6.1
+a2a 0.6.2
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
