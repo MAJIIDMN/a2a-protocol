@@ -21,7 +21,16 @@ from a2a_protocol.ext.device import new_id
 from a2a_protocol.ext.directory import next_token, page_bounds, rfc3339
 from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
-from a2a_protocol.server.sql import approvals, audit, audit_log, devices, grants, is_participant
+from a2a_protocol.server.sql import (
+    approvals,
+    audit,
+    audit_log,
+    devices,
+    grants,
+    is_participant,
+    owners,
+    push_subscriptions,
+)
 
 if TYPE_CHECKING:
     from a2a_protocol.ext.directory import Directory
@@ -29,6 +38,7 @@ if TYPE_CHECKING:
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/approval/v1"
 DAY = 86400
+SESSION_GRANT_SECONDS = 12 * 3600
 
 
 def not_found() -> ExtError:
@@ -78,6 +88,19 @@ class Approvals:
                 expires_at = datetime.fromisoformat(
                     str(request["expiresAt"]).replace("Z", "+00:00")
                 ).timestamp()
+        await self._raise(agent_id, sender, task_id, context_id, request, request_id, expires_at)
+
+    async def _raise(
+        self,
+        agent_id: str,
+        sender: str,
+        task_id: str,
+        context_id: str,
+        request: dict[str, Any],
+        request_id: str,
+        expires_at: float,
+    ) -> bool:
+        """Stores a request, lets a live grant decide it, else tells the observers. False if a resend."""
         # The working device cannot pick who approves: only its owner's other devices can.
         request.pop("approvers", None)
         request.update(requestId=request_id, requestedBy=agent_id, expiresAt=rfc3339(expires_at))
@@ -97,7 +120,7 @@ class Approvals:
                     )
                 )
         except IntegrityError:
-            return  # the device re-sent the same request
+            return False  # the device re-sent the same request
         grant = await self._live_grant(context_id, agent_id, str(request.get("action", "")))
         if grant is not None:
             await self._settle(request_id, "approve", grant.grant_id, "", f"auto-approved ({grant.grant_id})")
@@ -110,18 +133,92 @@ class Approvals:
             await audit(
                 self._engine, grant.grant_id, "", "approval.grant.used", grant.grant_id, {"taskId": task_id}
             )
-            return
+            return True
         view = {
             **request,
-            "sessionName": (await self._sessions.names([context_id]))[context_id],
+            "sessionName": await self._session_name(context_id),
             "requestedByName": (await self._directory.names([agent_id]))[agent_id],
         }
         for observer in self.request_observers:
             await observer(agent_id, view)
+        return True
+
+    async def _session_name(self, context_id: str) -> str:
+        return (await self._sessions.names([context_id]))[context_id] if context_id else "no session"
+
+    async def _request(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
+        """A request from an agent that has no task, such as a permission hook; it polls approval/Get."""
+        action = str(params.get("action", "")).strip()
+        if not action or len(action) > 200:
+            raise ExtError(-32602, 400, "action is required")
+        details = params.get("details") or {}
+        if not isinstance(details, dict):
+            raise ExtError(-32602, 400, "details must be an object")
+        context_id = ""
+        if params.get("session"):
+            context_id = await self._sessions.resolve(caller, params["session"])
+        seconds = int(params.get("expiresInSeconds") or self.default_expiry_seconds)
+        if not 0 < seconds <= self.default_expiry_seconds:
+            raise ExtError(4144, 400, f"expiry must be between 1 and {self.default_expiry_seconds} seconds")
+        request = {
+            "action": action,
+            "summary": str(params.get("summary") or action)[:500],
+            "details": details,
+            "risk": str(params.get("risk") or "medium"),
+        }
+        request_id = new_id("apr_")
+        await self._raise(
+            caller.agent_id, caller.agent_id, "", context_id, request, request_id, time.time() + seconds
+        )
+        return await self._get(caller, {"requestId": request_id})
+
+    async def _get(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
+        await self.sweep()
+        async with self._engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    approvals.select().where(approvals.c.request_id == str(params.get("requestId", "")))
+                )
+            ).first()
+        if row is None or await self._owner(row.agent_id) != await self._owner(caller.agent_id):
+            raise not_found()
+        return await self._view(row)
+
+    # Away.
+
+    async def _away(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
+        owner = await self._owner(caller.agent_id)
+        async with self._engine.connect() as conn:
+            away = (await conn.execute(sa.select(owners.c.away).where(owners.c.owner_id == owner))).scalar()
+            subscribed = await conn.execute(
+                sa.select(sa.func.count(sa.distinct(push_subscriptions.c.agent_id))).where(
+                    push_subscriptions.c.agent_id.in_(self._owned_devices(owner))
+                )
+            )
+            return {"away": bool(away), "pushDevices": int(subscribed.scalar() or 0)}
+
+    async def _set_away(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
+        away = params.get("away")
+        if not isinstance(away, bool):
+            raise ExtError(-32602, 400, "away must be true or false")
+        if away and (await self._away(caller, {}))["pushDevices"] == 0:
+            raise ExtError(4145, 409, "no device of yours has notifications on; turn them on in /app first")
+        owner = await self._owner(caller.agent_id)
+        async with self._engine.begin() as conn:
+            await conn.execute(owners.update().where(owners.c.owner_id == owner).values(away=away))
+        await audit(
+            self._engine,
+            caller.agent_id,
+            caller.token_id,
+            f"approval.away.{'on' if away else 'off'}",
+            owner or "",
+            {},
+        )
+        return await self._away(caller, {})
 
     async def _view(self, row: Any) -> dict[str, Any]:
         view = {**row.request, "taskId": row.task_id, "contextId": row.context_id, "state": row.state}
-        view["sessionName"] = (await self._sessions.names([row.context_id]))[row.context_id]
+        view["sessionName"] = await self._session_name(row.context_id)
         view["requestedByName"] = (await self._directory.names([row.agent_id]))[row.agent_id]
         if row.decision:
             view["decision"] = row.decision
@@ -204,9 +301,20 @@ class Approvals:
             raise not_found()
         if owner is None or owner != await self._owner(row.agent_id) or row.agent_id == caller.agent_id:
             raise ExtError(4142, 403, "only another device of the same owner can decide this request")
-        return await self._settle(
+        grant = params.get("grant")
+        if grant not in (None, "session", "always"):
+            raise ExtError(-32602, 400, "grant must be session or always")
+        if grant and decision == "approve" and not row.context_id:
+            raise ExtError(4144, 400, "a request outside a session can only be approved once")
+        result = await self._settle(
             request_id, decision, caller.agent_id, caller.token_id, str(params.get("note", ""))[:2000]
         )
+        if grant and decision == "approve":
+            expires_at = time.time() + SESSION_GRANT_SECONDS if grant == "session" else None
+            await self._make_grant(
+                caller, row.context_id, row.agent_id, str(row.request.get("action", "")), expires_at
+            )
+        return result
 
     async def _settle(
         self, request_id: str, decision: str, by: str, token_id: str, note: str
@@ -230,6 +338,8 @@ class Approvals:
                 raise ExtError(4141, 409, "already decided or expired")
             row = (await conn.execute(approvals.select().where(approvals.c.request_id == request_id))).one()
         await audit(self._engine, by, token_id, f"approval.{decision}", request_id, record)
+        if not row.task_id:  # asked without a task: the agent reads the decision with approval/Get
+            return await self._view(row)
         if decision == "approve":
             message = Message(
                 message_id=f"approval-{request_id}",
@@ -321,6 +431,12 @@ class Approvals:
             if seconds <= 0:
                 raise ExtError(4144, 400, "expiry must be in the future")
             expires_at = time.time() + seconds
+        return await self._make_grant(caller, session_id, device_id, action, expires_at)
+
+    async def _make_grant(
+        self, caller: Caller, session_id: str, device_id: str, action: str, expires_at: float | None
+    ) -> dict[str, Any]:
+        owner = await self._owner(caller.agent_id)
         live = await self._live_grant(session_id, device_id, action)
         async with self._engine.begin() as conn:
             if live is not None:
@@ -427,6 +543,8 @@ class Approvals:
                     .values(state="expired", decision={"requestId": row.request_id, "decision": "expired"})
                 )
         for row in rows:
+            if not row.task_id:
+                continue
             status = TaskStatus(state=TaskState.TASK_STATE_CANCELED)
             status.message.metadata.update({"approval": {"requestId": row.request_id, "decision": "expired"}})
             status.message.role = Role.ROLE_AGENT
@@ -446,6 +564,10 @@ class Approvals:
             },
             methods=[
                 Method("approval/List", self._list, scope=TASKS_READ),
+                Method("approval/Request", self._request, scope=TASKS_SEND),
+                Method("approval/Get", self._get, scope=TASKS_READ),
+                Method("approval/Away", self._away, scope=TASKS_READ),
+                Method("approval/SetAway", self._set_away, scope=TASKS_SEND),
                 Method("approval/Decide", self._decide, scope=TASKS_SEND),
                 Method("approval/Grant", self._grant, scope=TASKS_SEND),
                 Method("approval/RevokeGrant", self._revoke_grant, scope=TASKS_SEND),

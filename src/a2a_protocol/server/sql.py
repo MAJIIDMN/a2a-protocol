@@ -70,6 +70,8 @@ owners = sa.Table(
     sa.Column("handle", sa.String(32), nullable=False, unique=True),
     sa.Column("disabled", sa.Boolean, nullable=False, default=False),
     sa.Column("created_at", sa.Double, nullable=False),
+    # While away, agents with a permission hook send their prompts to the owner's phone.
+    sa.Column("away", sa.Boolean, nullable=False, default=False, server_default=sa.false()),
 )
 
 devices = sa.Table(
