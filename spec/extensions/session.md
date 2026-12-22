@@ -184,6 +184,8 @@ The access recap of a session.
 - An archived session keeps its members and history, but nobody can use it: it disappears from
   `session/List`, messages and joins fail as for a non-member (4283, 4281), and devices that
   share only that session stop seeing each other. Archiving also clears the join code.
+  Inbox items of the session that still wait stay stored but leave `inbox/Poll`, `inbox/Subscribe`,
+  `inbox/Summary` and `inbox/Stats` until the session is restored.
 - With `restore: true` it becomes usable again with the same members. The caller names it, since
   an archived session is not in the list a short name resolves against.
 - Archiving an archived session, or restoring a live one, fails with 4289.

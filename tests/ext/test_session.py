@@ -212,3 +212,21 @@ async def test_an_archived_session_is_gone_for_everyone_until_the_owner_restores
     assert "majiid.laptop" not in [e["deviceName"] for e in budi_sees["entries"]]
     assert rejoin.value.code == 4281 and twice.value.code == 4289
     assert "archivedAt" not in restored and "result" in talks_again
+
+
+async def test_items_of_an_archived_session_wait_hidden_until_it_is_restored(env: Env) -> None:
+    laptop, budi = await env.agent("laptop", owner="majiid"), await env.agent("budi", owner="budi")
+    created = await env.call(laptop, "session/Create", {"slug": "old"})
+    session_id = created["session"]["sessionId"]
+    await env.call(budi, "session/Join", {"code": created["code"]})
+    await env.send(budi, "laptop", "left over", contextId=session_id)
+
+    await env.call(laptop, "session/Archive", {"session": "old"})
+    hidden = await items(env, laptop)
+    hidden_summary = await env.call(laptop, "inbox/Summary")
+    hidden_stats = await env.call(laptop, "inbox/Stats")
+    await env.call(laptop, "session/Archive", {"session": "old", "restore": True})
+    back = await items(env, laptop)
+
+    assert hidden == [] and hidden_summary["sessions"] == [] and hidden_stats["pending"] == 0
+    assert [i["message"]["parts"][0]["text"] for i in back if i["kind"] == "message"] == ["left over"]

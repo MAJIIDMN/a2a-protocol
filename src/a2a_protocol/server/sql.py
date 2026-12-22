@@ -390,6 +390,11 @@ def live_sessions() -> sa.Select[Any]:
     return sa.select(sessions.c.session_id).where(sessions.c.archived_at.is_(None))
 
 
+def not_archived(context_id: sa.ColumnElement[str]) -> sa.ColumnElement[bool]:
+    """True for rows whose session is not archived; rows without a session row count as live."""
+    return context_id.not_in(sa.select(sessions.c.session_id).where(sessions.c.archived_at.is_not(None)))
+
+
 def live_member(context_id: str, agent_id: str) -> sa.Select[Any]:
     """The membership row, if the device is in the session and the session is not archived."""
     return (

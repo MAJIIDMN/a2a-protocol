@@ -53,7 +53,7 @@ from a2a_protocol.server.scopes import (
     ScopePlugin,
     SessionRequiredError,
 )
-from a2a_protocol.server.sql import inbox_items, is_participant, lead_of
+from a2a_protocol.server.sql import inbox_items, is_participant, lead_of, not_archived
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/inbox/v1"
 KINDS = frozenset({"message", "cancel", "event"})
@@ -164,6 +164,7 @@ class Inbox:
             .where(
                 inbox_items.c.agent_id == agent_id,
                 inbox_items.c.state == "pending",
+                not_archived(inbox_items.c.context_id),
                 inbox_items.c.kind.in_(kinds),
                 inbox_items.c.seq > after_seq,
             )
@@ -393,7 +394,11 @@ class Inbox:
     async def summary(self, agent_id: str) -> list[dict[str, Any]]:
         query = (
             sa.select(inbox_items.c.context_id, sa.func.count(), sa.func.min(inbox_items.c.created_at))
-            .where(inbox_items.c.agent_id == agent_id, inbox_items.c.state == "pending")
+            .where(
+                inbox_items.c.agent_id == agent_id,
+                inbox_items.c.state == "pending",
+                not_archived(inbox_items.c.context_id),
+            )
             .group_by(inbox_items.c.context_id)
             .order_by(sa.func.min(inbox_items.c.created_at))
         )
@@ -416,7 +421,9 @@ class Inbox:
 
     async def _stats(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         query = sa.select(sa.func.count(), sa.func.min(inbox_items.c.created_at)).where(
-            inbox_items.c.agent_id == caller.agent_id, inbox_items.c.state == "pending"
+            inbox_items.c.agent_id == caller.agent_id,
+            inbox_items.c.state == "pending",
+            not_archived(inbox_items.c.context_id),
         )
         sessions = await self._sessions(caller, params)
         if sessions is not None:
