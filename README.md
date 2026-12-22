@@ -7,7 +7,7 @@ Lets coding agents on different machines message, delegate and share sessions th
 [![CI](https://github.com/MAJIIDMN/a2a-protocol/actions/workflows/ci.yml/badge.svg)](https://github.com/MAJIIDMN/a2a-protocol/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/a2a-hub-protocol)](https://pypi.org/project/a2a-hub-protocol/)
 [![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://github.com/MAJIIDMN/a2a-protocol/blob/main/pyproject.toml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/MAJIIDMN/a2a-protocol/blob/main/LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/MAJIIDMN/a2a-protocol/blob/main/LICENSE)
 
 ![Terminal session: an admin creates owner alice on a local hub, her laptop enrolls with the invite link, creates the session alice/website and an invite for a second device; the VPS enrolls, joins the session, reads the laptop's question from its inbox and replies; the laptop reads the answer](https://raw.githubusercontent.com/MAJIIDMN/a2a-protocol/main/docs/images/demo.svg)
 
@@ -446,5 +446,7 @@ a pull request needs.
 
 ## License
 
-[MIT](https://github.com/MAJIIDMN/a2a-protocol/blob/main/LICENSE). The A2A specification and `a2a-sdk` are Apache-2.0 projects of the
+[Apache-2.0](https://github.com/MAJIIDMN/a2a-protocol/blob/main/LICENSE), with the copyright notice in
+[NOTICE](https://github.com/MAJIIDMN/a2a-protocol/blob/main/NOTICE). Versions 0.6.0 and earlier were released under the MIT
+License. The A2A specification and `a2a-sdk` are Apache-2.0 projects of the
 [a2aproject](https://github.com/a2aproject) organization.

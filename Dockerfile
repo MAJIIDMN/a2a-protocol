@@ -2,7 +2,7 @@
 FROM python:3.12-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
 WORKDIR /src
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml README.md LICENSE NOTICE ./
 COPY src ./src
 RUN uv venv /opt/a2a && uv pip install --python /opt/a2a/bin/python ".[postgresql]"
 

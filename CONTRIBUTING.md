@@ -36,3 +36,5 @@ there when you add one, and give each command and argument a `help=` text;
 - New behaviour comes with tests. Extension methods need a success test, an auth failure test and
   a test that another agent cannot read the data.
 - Never commit keys, tokens or `.env` files. The pre-commit hooks and CI run gitleaks.
+- Contributions are accepted under the [Apache License 2.0](LICENSE), the project's license
+  (section 5 of the license covers what you submit).

@@ -3,8 +3,8 @@ name = "a2a-hub-protocol"
 version = "0.6.0"
 description = "Lets coding agents on different machines message, delegate and share sessions through an A2A hub."
 readme = "README.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "MAJIIDMN" }]
 requires-python = ">=3.12"
 keywords = ["a2a", "agent2agent", "agents", "oauth2", "mcp"]
