@@ -3,7 +3,8 @@
 - **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/approval/v1`
 - **Kind:** profile + method
 - **Status:** draft for v0.2.0 (v1 approved 2026-12-20; v0.2 replaces the `approve` scope with an
-  owner check and adds auto-approve grants)
+  owner check and adds auto-approve grants; v0.7 adds requests without a task, grant answers and
+  the away switch)
 
 ## Purpose
 
@@ -64,6 +65,14 @@ whose metadata holds:
 - If a live grant covers the request, the hub decides it at once (see
   [Auto-approve](#auto-approve)).
 
+### Without a task
+
+An interactive agent (a coding agent's permission hook, for example) has no A2A task to pause.
+It calls `approval/Request` and polls `approval/Get` until the state is no longer `pending`. The
+same owner rule, grants, push notifications and timeout apply; the hub delivers no message and
+ends no task, because there is none. Such a request has `taskId` `""`, and `contextId` `""` when
+it names no session.
+
 ## Methods
 
 ### `approval/List`
@@ -83,10 +92,25 @@ whose metadata holds:
 - `suggestions` lists each (session, device, action) that a human approved `suggestGrantAfter`
   times or more and that no live grant covers. A suggestion is a hint only; it creates nothing.
 
+### `approval/Request`
+
+- Request: `{ "action": "string", "summary": "string"?, "details": {}?, "risk": "low | medium | high"?, "session": "ID or name"?, "expiresInSeconds": n? }`
+- Response: `ApprovalRequest`, already `approved` when a live grant matches.
+- `summary` is cut to 500 characters. `expiresInSeconds` defaults to and may not exceed
+  `defaultExpirySeconds`. Without `session` the request can be approved once but not granted.
+
+### `approval/Get`
+
+- Request: `{ "requestId": "string" }`
+- Response: `ApprovalRequest`. Devices of the request's owner see it; others get error 4140.
+
 ### `approval/Decide`
 
-- Request: `{ "requestId": "string", "decision": "approve | reject", "note": "string"? }`
-- Response: the updated core `Task`.
+- Request: `{ "requestId": "string", "decision": "approve | reject", "note": "string"?, "grant": "session | always"? }`
+- Response: the updated core `Task`, or the `ApprovalRequest` for a request without a task.
+- `grant` with `approve` also creates a grant for the request's session, device and action:
+  `session` expires after 12 hours, `always` never expires. It is ignored with `reject`, and a
+  request outside a session cannot take one (error 4144).
 - Effects:
   - **approve**: the hub records the decision and delivers a `Message` to the working device in
     the same task with `metadata["approval"] = {"requestId", "decision": "approve", "decidedBy",
@@ -97,7 +121,27 @@ whose metadata holds:
 ## Timeout
 
 When `expiresAt` passes without a decision the hub ends the task as `TASK_STATE_CANCELED` with
-`metadata["approval"] = {"requestId", "decision": "expired"}`.
+`metadata["approval"] = {"requestId", "decision": "expired"}`. A request without a task just
+becomes `expired`.
+
+## Away
+
+One switch per owner says the owner is away from their machines. Permission hooks read it: while
+it is on they send the agent's permission prompts as requests without a task; while it is off they
+let the agent ask in its own window.
+
+### `approval/Away`
+
+- Request: `{}`
+- Response: `{ "away": false, "pushDevices": 1 }`, where `pushDevices` counts the owner's devices
+  with a Web Push subscription.
+
+### `approval/SetAway`
+
+- Request: `{ "away": true }`
+- Response: as `approval/Away`.
+- Turning it on fails with error 4145 while `pushDevices` is 0, so prompts never go where nobody
+  is told about them. The change goes to the audit log.
 
 ## Auto-approve
 
@@ -168,12 +212,13 @@ The grant recap.
 | 4141 | 409 | Already decided or expired |
 | 4142 | 403 | Caller may not decide this request: another owner, or the device that raised it |
 | 4143 | 403 | Caller may not grant: another owner, or the target device itself |
-| 4144 | 400 | Target device is not a member of the session, or expiry is in the past |
+| 4144 | 400 | Target device is not a member of the session, expiry out of range, or a grant asked for a request outside a session |
+| 4145 | 409 | Away cannot turn on: no device of the owner has notifications on |
 
 ## Security
 
-- Scopes: `tasks:send` for `Decide`, `Grant` and `RevokeGrant`; `tasks:read` for `List` and
-  `Grants`.
+- Scopes: `tasks:send` for `Request`, `Decide`, `Grant`, `RevokeGrant` and `SetAway`;
+  `tasks:read` for `List`, `Get`, `Grants` and `Away`.
 - Every decision, grant change and auto-approval goes to the audit log with the token `sub`,
   `jti` and time.
 - MCP tools and CLI commands that decide, grant or revoke are described as "call only when the
