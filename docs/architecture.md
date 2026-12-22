@@ -42,7 +42,7 @@ rotates the code, revokes members, renames, transfers and archives the session.
 | `client` | Hub client over httpx: tokens, the folder's current session, extension calls, messages to hosted devices, a reconnecting inbox stream and verified card lookup | `auth` |
 | `worker` | Long-running loop that reads a device's inbox for the sessions its policy lists and runs each task through a runner: Claude Code, OpenCode, or any CLI agent from a command template. Spends one unit of the device's budget per run, and can raise desktop notifications for what waits for a person | `client` |
 | `mcp` | MCP server that turns A2A operations into tools for coding agents | `client` |
-| `cli` | The `a2a` command: enrollment from an invite link, `setup` per coding agent (or any MCP client through `generic`), rules block, `doctor`, devices, sessions, send, inbox, approvals, grants, snapshots, budgets, schedules | `client` |
+| `cli` | The `a2a` command: enrollment from an invite link, `setup` per coding agent (or any MCP client through `generic`), permission hooks and away mode, rules block, `doctor`, devices, sessions, send, inbox, approvals, grants, snapshots, budgets, schedules | `client` |
 
 ## Design decisions
 

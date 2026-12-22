@@ -21,8 +21,9 @@ device runs on its own machine in practice; here both run in one terminal.</sub>
 [Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.6.0 lets a phone approve requests: open an invite link in its browser, and the hub
-> pushes a notification whenever one of your agents waits for a decision. 0.6.1 added Tab
+> Version 0.7.0 adds away mode: run `a2a away on` and the permission prompts of Claude Code,
+> Codex, Qwen Code, OpenCode, Antigravity and Hermes go to your phone instead of a window nobody
+> watches. 0.6.0 let a phone approve requests through an invite link and Web Push. 0.6.1 added Tab
 > completion (`a2a completion bash`) and moved the license to Apache-2.0. 0.5 added daily
 > budgets, scheduled tasks, archived sessions and a Docker image of the hub. The package is
 > `a2a-hub-protocol` on PyPI; the module is `a2a_protocol`, the commands `a2a` and `a2a-hub`.
@@ -86,20 +87,23 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 
 | Agent | What `a2a setup` changes |
 | --- | --- |
-| `claude` | `claude mcp add --scope user`, plus start-up hooks in `~/.claude/settings.json` |
-| `opencode` | `opencode mcp add --global`, plus the A2A rules block in `~/.config/opencode/AGENTS.md` |
-| `antigravity` | an MCP plugin in `~/.gemini/config/plugins/a2a/`, plus the rules block in `~/.gemini/GEMINI.md` |
-| `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block there; prints whatever you leave out |
+| `claude` | `claude mcp add --scope user`, plus start-up and permission hooks in `~/.claude/settings.json` |
+| `codex` | `codex mcp add`, the rules block in `~/.codex/AGENTS.md`, start-up and permission hooks in `~/.codex/hooks.json` |
+| `qwen` | the MCP server, start-up and permission hooks in `~/.qwen/settings.json`, the rules block in `~/.qwen/QWEN.md` |
+| `opencode` | `opencode mcp add --global`, the rules block in `~/.config/opencode/AGENTS.md`, a permission plugin in `~/.config/opencode/plugins/` |
+| `antigravity` | an MCP plugin with start-up and permission hooks in `~/.gemini/config/plugins/a2a/`, plus the rules block in `~/.gemini/GEMINI.md` |
+| `hermes` | the MCP server and an approval transport in `~/.hermes/config.yaml` (its comments are not kept), the plugin in `~/.hermes/plugins/a2a-approval/` |
+| `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block (with the `a2a_ask_approval` rule) there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.6.3 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.7.0 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.6.3
+a2a 0.7.0
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -262,11 +266,40 @@ Your phone can be that device, with no app to install:
    Add to Home Screen) and open it from there.
 
 From then on the hub pushes a notification when one of your agents asks for an approval; tapping
-it opens the list at `https://HUB/app`, where you approve or reject with an optional note. The
+it opens the list at `https://HUB/app`. Answer **Once**, **This session** (a grant for that device
+and action for 12 hours), **Always** (a grant until `a2a grant revoke`) or **Deny**, with an
+optional note. The
 notification travels through the browser's own push service, encrypted for the phone, so no
 third-party account is involved. The phone is an ordinary device: `a2a device list` shows it and
 `a2a device disable alice.phone` cuts it off. The [push extension](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/push.md)
 has the details.
+
+### Away mode
+
+An agent at your laptop that stops to ask "may I run `git push`?" waits until you come back. Say
+you are away, and those prompts reach the phone instead:
+
+```bash
+a2a setup claude      # once per agent: also installs its permission hook
+a2a away on           # refused until a device has notifications on
+a2a away off          # back at the machine: agents ask in their own window again
+```
+
+While away is on, the hook opens a request with the command or file path (secrets masked, 500
+characters at most) and waits up to 10 minutes; no answer denies the step and tells the agent
+why. A grant from an earlier "This session" or "Always" answers at once. Away is one switch per
+owner, so it covers every machine.
+
+| Agent | How its prompts reach the phone |
+| --- | --- |
+| Claude Code, Codex, Qwen Code | `PermissionRequest` hook (Codex asks you to trust it once) |
+| OpenCode | A plugin on its permission evaluation |
+| Antigravity | `PreToolUse` hook; reads and a2a tools pass without asking |
+| Hermes Agent | An approval transport plugin |
+| Claude Desktop, Cursor, other MCP clients | Advisory: the rules ask the agent to call `a2a_ask_approval` |
+
+The Codex, Qwen Code and Hermes hooks follow their documentation and the unit tests; they have
+not been run against the real agents yet.
 
 ## Budgets and schedules
 
@@ -378,8 +411,11 @@ security model.
 - [x] M27: Docker image and compose file for the hub, v0.5.0
 - [x] M28: approval app for phones with Web Push notifications, v0.6.0
 - [x] Tab completion for bash, zsh and fish; Apache-2.0 license, v0.6.1
+- [x] M29: worker approvals survive a restart, push sends logged, v0.6.3
+- [x] M30-M32: away mode, permission hooks for six agents, `a2a_ask_approval`, v0.7.0
 
-Next: trying the `codex`, `gemini`, `aider` and `goose` presets against the real CLIs.
+Next (0.8): send and follow tasks from the phone, notifications for finished tasks, and an ACP
+client as a worker runner.
 
 <details>
 <summary>How 0.1.0 measures against its targets</summary>
@@ -416,7 +452,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-245 passed, 10 skipped in 34.78s
+269 passed, 10 skipped in 39.73s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
