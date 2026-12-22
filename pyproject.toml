@@ -1,6 +1,6 @@
 [project]
 name = "a2a-hub-protocol"
-version = "0.6.0"
+version = "0.6.1"
 description = "Lets coding agents on different machines message, delegate and share sessions through an A2A hub."
 readme = "README.md"
 license = "Apache-2.0"
