@@ -2,8 +2,11 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
+import yaml
 
 from a2a_protocol import __version__
 from a2a_protocol.cli import main
@@ -14,7 +17,7 @@ from a2a_protocol.client import parse_invite
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name in ("claude", "opencode", "a2a"):
+    for name in ("claude", "codex", "opencode", "a2a"):
         fake = bin_dir / name
         fake.write_text(f'#!/bin/sh\necho "{name} $*" >> "{tmp_path}/calls.log"\n')
         fake.chmod(0o755)
@@ -26,6 +29,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         f"hub: https://hub.test\nkey_file: {a2a}/device.pem\n"
         f"devices:\n  {a2a}/device.pem: dev_laptop\n"
         f"  {a2a}/opencode.pem: dev_oc\n  {a2a}/antigravity.pem: dev_ag\n"
+        f"  {a2a}/codex.pem: dev_cx\n  {a2a}/qwen.pem: dev_qw\n  {a2a}/hermes.pem: dev_hm\n"
     )
     return tmp_path
 
@@ -53,6 +57,95 @@ def test_claude_gets_the_mcp_server_and_hooks_once(home: Path) -> None:
     ]
     assert f"claude mcp add --scope user a2a -- {home}/bin/a2a mcp" in calls
     assert (home / ".claude" / "settings.json.bak").exists()
+    assert data["hooks"]["PermissionRequest"] == [
+        {
+            "hooks": [
+                {
+                    "type": "command",
+                    "command": f"{home}/bin/a2a hook permission --agent claude",
+                    "timeout": 660,
+                }
+            ]
+        }
+    ]
+
+
+def test_codex_gets_mcp_rules_and_hooks_with_its_own_key(home: Path) -> None:
+    setup(home, "codex")
+    setup(home, "codex")
+
+    hooks = json.loads((home / ".codex" / "hooks.json").read_text())["hooks"]
+    calls = (home / "calls.log").read_text()
+    key = f"A2A_KEY={home}/.a2a/codex.pem"
+    assert f"codex mcp add --env {key} a2a -- {home}/bin/a2a mcp" in calls
+    assert [h["hooks"][0]["command"] for h in hooks["PermissionRequest"]] == [
+        f"{key} {home}/bin/a2a hook permission --agent codex"
+    ]
+    assert hooks["SessionStart"][0]["hooks"][0]["command"].endswith("hook --event SessionStart")
+    assert "a2a_whoami" in (home / ".codex" / "AGENTS.md").read_text()
+
+
+def test_qwen_gets_everything_in_its_settings_file(home: Path) -> None:
+    settings = home / ".qwen" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"theme": "dark"}))
+
+    setup(home, "qwen")
+
+    data = json.loads(settings.read_text())
+    assert data["theme"] == "dark" and data["mcpServers"]["a2a"]["args"] == ["mcp"]
+    assert data["hooks"]["PermissionRequest"][0]["hooks"][0]["command"].endswith("permission --agent qwen")
+    assert (home / ".qwen" / "QWEN.md").exists()
+
+
+def test_opencode_gets_a_permission_plugin(home: Path) -> None:
+    setup(home, "opencode")
+
+    plugin = (home / ".config" / "opencode" / "plugins" / "a2a-approval.js").read_text()
+    assert f'const A2A = ["{home}/bin/a2a"]' in plugin
+    assert f'const ENV = {{"A2A_KEY": "{home}/.a2a/opencode.pem"}}' in plugin
+    assert 'ctx.permission.hook("evaluate"' in plugin
+
+
+def test_antigravity_plugin_carries_the_permission_and_inbox_hooks(home: Path) -> None:
+    setup(home, "antigravity")
+
+    hooks = json.loads((home / ".gemini" / "config" / "plugins" / "a2a" / "hooks.json").read_text())
+    pre = hooks["a2a-permission"]["PreToolUse"][0]
+    assert pre["matcher"] == "" and pre["hooks"][0]["timeout"] == 660
+    assert pre["hooks"][0]["command"].endswith("hook permission --agent antigravity")
+    assert hooks["a2a-inbox"]["SessionStart"][0]["command"].endswith(
+        "--event SessionStart --agent antigravity"
+    )
+
+
+def test_hermes_gets_mcp_and_the_approval_transport(home: Path) -> None:
+    config = home / ".hermes" / "config.yaml"
+    config.parent.mkdir()
+    config.write_text("model: hermes-4\nplugins:\n  enabled: [other]\n")
+
+    setup(home, "hermes")
+    setup(home, "hermes")
+
+    data = yaml.safe_load(config.read_text())
+    plugin = home / ".hermes" / "plugins" / "a2a-approval"
+    assert data["model"] == "hermes-4" and data["plugins"]["enabled"] == ["other", "a2a-approval"]
+    assert data["security"]["approval"] == {"transport": "a2a", "transport_fallback": "builtin"}
+    assert data["mcp_servers"]["a2a"]["env"] == {"A2A_KEY": f"{home}/.a2a/hermes.pem"}
+    assert "register_approval_transport" in (plugin / "__init__.py").read_text()
+    assert yaml.safe_load((plugin / "plugin.yaml").read_text())["name"] == "a2a-approval"
+
+
+def test_the_hermes_plugin_steps_aside_when_the_hook_gives_no_choice(home: Path) -> None:
+    setup(home, "hermes")
+    module: dict[str, Any] = {}
+    exec((home / ".hermes" / "plugins" / "a2a-approval" / "__init__.py").read_text(), module)
+    request = SimpleNamespace(command="rm -rf build", timeout_seconds=300, respond=lambda c: c)
+
+    with pytest.raises(RuntimeError, match="not away"):  # Hermes then shows its own prompt
+        module["present"](request)
+
+    assert "a2a hook permission --agent hermes --timeout 290" in (home / "calls.log").read_text()
 
 
 def test_opencode_gets_its_own_key_and_the_rules_block(home: Path) -> None:
@@ -114,7 +207,7 @@ def test_generic_writes_any_json_mcp_config_and_rules_file(home: Path) -> None:
         "args": ["mcp"],
         "env": {"A2A_KEY": str(home / ".a2a" / "opencode.pem")},
     }
-    assert "<!-- A2A_START -->" in rules.read_text()
+    assert "<!-- A2A_START -->" in rules.read_text() and "a2a_ask_approval" in rules.read_text()
     assert (home / ".cursor" / "mcp.json.bak").exists()
 
 
