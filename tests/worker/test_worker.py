@@ -98,6 +98,7 @@ async def test_risky_action_waits_for_a_verified_approval(env: Env, tmp_path: Pa
     assert not any("pushed" in str(a) for a in still.get("artifacts", []))
 
     await env.call(owner, "approval/Decide", {"requestId": request_id, "decision": "approve"})
+    worker = await make_worker(env, me, tmp_path)  # a restart in between: the state file remembers the action
     await worker.handle(await next_item(env, me))
     done = await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_COMPLETED")
     assert done["artifacts"][-1]["parts"][0]["text"].startswith("pushed with")
