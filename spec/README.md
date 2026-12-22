@@ -1,8 +1,8 @@
 # a2a-protocol extension specifications
 
-Status: **draft for v0.5.0**. v0.1.x implements the v1 documents approved on 2026-12-20; v0.2
+Status: **draft for v0.6.0**. v0.1.x implements the v1 documents approved on 2026-12-20; v0.2
 replaced per-project agents with owners, devices and sessions; v0.5 adds `budget` and `schedule`
-and lets an owner archive a session.
+and lets an owner archive a session; v0.6 adds `push` and an approval app for phones.
 
 These documents define the extensions that `a2a-protocol` adds to
 [A2A v1.0.1](https://a2a-protocol.org/latest/specification/). The core protocol is not changed:
@@ -25,6 +25,7 @@ visibility. Every extension builds on it.
 | artifact-store | `https://github.com/MAJIIDMN/a2a-protocol/ext/artifact-store/v1` | method | [artifact-store.md](extensions/artifact-store.md) |
 | budget | `https://github.com/MAJIIDMN/a2a-protocol/ext/budget/v1` | method | [budget.md](extensions/budget.md) |
 | schedule | `https://github.com/MAJIIDMN/a2a-protocol/ext/schedule/v1` | method | [schedule.md](extensions/schedule.md) |
+| push | `https://github.com/MAJIIDMN/a2a-protocol/ext/push/v1` | method | [push.md](extensions/push.md) |
 
 The v0.1 `groups` extension is removed in v0.2: sessions decide who sees whom.
 
@@ -86,6 +87,7 @@ extension. The HTTP binding maps them to the status shown in each document and r
 | 4280-4299 | session |
 | 4300-4319 | budget |
 | 4320-4339 | schedule |
+| 4400-4419 | push |
 
 Shared errors that every extension can return: core `-32001`-style A2A errors where they apply,
 `4003` when an authenticated device may not do something, and `4010` for an ambiguous short name
