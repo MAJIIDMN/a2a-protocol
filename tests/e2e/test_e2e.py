@@ -177,7 +177,7 @@ async def test_mcp_session_sends_and_answers(live: Live) -> None:
 
     assert items[0]["message"]["parts"][0]["text"] == "ping"
     assert done["artifacts"][0]["parts"][0]["text"] == "pong"
-    assert len(tools) == 30
+    assert len(tools) == 32
 
 
 async def test_ten_megabyte_file_goes_through_the_artifact_store(live: Live) -> None:

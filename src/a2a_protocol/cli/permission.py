@@ -1,0 +1,216 @@
+"""`a2a hook permission`: send a coding agent's permission prompt to the owner's phone while away.
+
+Each agent runs the hook its own way; this module turns its input into one request on the hub and
+the decision back into the answer that agent understands. Not away, or a hub that does not answer
+before away is known: the hook gives no decision, so the agent asks in its own window.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import time
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import anyio
+
+from a2a_protocol.client import HubClient, HubError
+
+AGENTS = ("claude", "codex", "qwen", "opencode", "antigravity", "hermes")
+# Agents whose hook runs before every tool call, not only when the agent would ask.
+PRE_TOOL = ("antigravity",)
+READ_TOOLS = {
+    "read", "read_file", "view_file", "grep", "grep_search", "glob", "find_by_name", "list_dir",
+    "ls", "list_directory", "search", "codebase_search", "web_search", "websearch", "todowrite",
+    "todoread", "read_url_content", "view_code_item", "search_web", "list_resources", "read_resource",
+    "ask_question",
+}  # fmt: skip
+SHELL_TOOLS = {"bash", "shell", "run_shell_command", "run_command", "exec_command", "local_shell", "terminal"}
+WRITE_TOOLS = {
+    "edit", "write", "multiedit", "notebookedit", "apply_patch", "write_file", "replace",
+    "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "patch",
+}  # fmt: skip
+SECRETS = [
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
+    re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[\w-]{16,}|xox[abprs]-[\w-]{10,})"),
+    re.compile(r"\b(AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})"),
+    re.compile(r"(?i)\b(bearer|basic)\s+[\w.~+/=-]{8,}"),
+]
+ASSIGNED = re.compile(
+    r"(?i)\b([\w-]*(key|token|secret|passw(or)?d|pwd|credential)[\w-]*)(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
+)
+POLL_SECONDS = 2.0
+
+Verdict = tuple[str, str] | None
+"""("allow" or "deny", message), or None for no decision: the agent asks in its own window."""
+
+
+def mask(text: str) -> str:
+    """Hides values that look like secrets, so they never leave the machine."""
+    for pattern in SECRETS:
+        text = pattern.sub("***", text)
+    return ASSIGNED.sub(lambda m: f"{m.group(1)}{m.group(4)}***", text)
+
+
+def tool_call(agent: str, event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The tool name and its input from the hook's stdin JSON."""
+    if agent == "antigravity":
+        call = event.get("toolCall") or {}
+        return str(call.get("name", "")), dict(call.get("args") or {})
+    if agent == "opencode":  # the plugin sends the permission evaluation: action, resources, metadata
+        resources = [str(r) for r in event.get("resources") or []]
+        details = {"command": " ".join(resources), "path": resources[0] if resources else ""}
+        return str(event.get("action", "")), {**details, **dict(event.get("metadata") or {})}
+    return str(event.get("tool_name", "")), dict(event.get("tool_input") or {})
+
+
+def command_of(tool_input: dict[str, Any]) -> str:
+    command = tool_input.get("command") or tool_input.get("CommandLine") or tool_input.get("cmd") or ""
+    return " ".join(map(str, command)) if isinstance(command, list) else str(command)
+
+
+def action_for(tool: str, tool_input: dict[str, Any]) -> str:
+    """A dotted action name, the unit grants are given for: `git.push`, `bash.rm`, `file.write`."""
+    name = tool.lower()
+    if name in SHELL_TOOLS:
+        try:
+            words = shlex.split(command_of(tool_input))
+        except ValueError:
+            words = command_of(tool_input).split()
+        words = [w for w in words if not re.fullmatch(r"\w+=.*", w)]  # leading VAR=value
+        if not words:
+            return "bash"
+        first = words[0].rsplit("/", 1)[-1]
+        if first == "git" and len(words) > 1 and not words[1].startswith("-"):
+            return f"git.{words[1]}"
+        return f"bash.{first}"
+    if name in WRITE_TOOLS:
+        return "file.write"
+    if name == "call_mcp_tool":  # Antigravity's lazy MCP calls
+        return f"mcp.{tool_input.get('ServerName', '')}.{tool_input.get('ToolName', '')}"
+    if name.startswith("mcp__"):
+        return "mcp." + ".".join(p for p in name.removeprefix("mcp__").split("__") if p)
+    return name or "tool"
+
+
+def summary_for(tool: str, tool_input: dict[str, Any]) -> str:
+    name = tool.lower()
+    if name in SHELL_TOOLS:
+        text = command_of(tool_input)
+    elif name in WRITE_TOOLS:
+        path = next(
+            (
+                tool_input[k]
+                for k in ("file_path", "path", "Path", "TargetFile", "filePath")
+                if tool_input.get(k)
+            ),
+            "",
+        )
+        text = f"{tool} {path}".strip() if path else f"{tool} {json.dumps(tool_input)[:300]}"
+    else:
+        text = f"{tool} {json.dumps(tool_input, ensure_ascii=False)}"
+    return mask(text)[:500]
+
+
+async def ask_phone(
+    c: HubClient,
+    action: str,
+    summary: str,
+    details: dict[str, Any],
+    timeout: float,
+    sleep: Callable[[float], Awaitable[None]] = anyio.sleep,
+) -> dict[str, Any] | None:
+    """Opens a request in the current session and waits; the final request, or None once away is off."""
+    try:
+        session: str | None = await c.session_id()
+    except HubError:
+        session = None
+    params: dict[str, Any] = {
+        "action": action,
+        "summary": summary,
+        "details": details,
+        "expiresInSeconds": int(timeout),
+    }
+    if session:
+        params["session"] = session
+    request = dict(await c.call("approval/Request", params))
+    deadline = time.monotonic() + timeout
+    while request["state"] == "pending" and time.monotonic() < deadline:
+        await sleep(POLL_SECONDS)
+        if not (await c.call("approval/Away"))["away"]:
+            return None
+        request = dict(await c.call("approval/Get", {"requestId": request["requestId"]}))
+    return request
+
+
+async def decide(
+    c: HubClient,
+    agent: str,
+    event: dict[str, Any],
+    timeout: float,
+    sleep: Callable[[float], Awaitable[None]] = anyio.sleep,
+) -> Verdict:
+    """Asks the owner's phone while away; None when the agent should ask in its own window."""
+    tool, tool_input = tool_call(agent, event)
+    if agent in PRE_TOOL and (
+        tool.lower() in READ_TOOLS
+        or tool.lower().startswith("mcp_a2a_")
+        or (tool.lower() == "call_mcp_tool" and tool_input.get("ServerName") == "a2a")
+    ):
+        return None
+    try:
+        if not (await c.call("approval/Away"))["away"]:
+            return None
+    except Exception:
+        return None  # an unreachable hub must not stop the agent when nobody said away
+    minutes = max(1, round(timeout / 60))
+    details = {"tool": tool, "agent": agent, "cwd": str(event.get("cwd", ""))}
+    try:
+        request = await ask_phone(
+            c, action_for(tool, tool_input), summary_for(tool, tool_input), details, timeout, sleep
+        )
+    except Exception as e:
+        return (
+            "deny",
+            f"The owner is away and the A2A hub could not be reached ({type(e).__name__}); try later.",
+        )
+    if request is None:
+        return None  # the owner is back: ask at the machine
+    if request["state"] == "approved":
+        return "allow", ""
+    if request["state"] == "rejected":
+        note = (request.get("decision") or {}).get("note")
+        return (
+            "deny",
+            f"The owner rejected this on their phone: {note}"
+            if note
+            else "The owner rejected this on their phone.",
+        )
+    return (
+        "deny",
+        f"The owner is away and nobody answered on the phone within {minutes} minutes. Stop here and report.",
+    )
+
+
+def render(agent: str, verdict: Verdict) -> str:
+    """The hook's stdout for `agent`; empty means no decision."""
+    if agent == "antigravity":
+        if verdict is None:
+            return json.dumps({"decision": "allow"})  # defer to Antigravity's own policy
+        gate = "auto_approve" if verdict[0] == "allow" else "deny"
+        return json.dumps({"decision": gate, "reason": verdict[1]} if verdict[1] else {"decision": gate})
+    if agent == "opencode":
+        return json.dumps(
+            {"status": "ask" if verdict is None else verdict[0], "message": verdict[1] if verdict else ""}
+        )
+    if agent == "hermes":
+        choice = None if verdict is None else ("once" if verdict[0] == "allow" else "deny")
+        return json.dumps({"choice": choice, "message": verdict[1] if verdict else ""})
+    if verdict is None:
+        return ""
+    decision: dict[str, Any] = {"behavior": verdict[0]}
+    if verdict[0] == "deny":
+        decision["message"] = verdict[1]
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}})

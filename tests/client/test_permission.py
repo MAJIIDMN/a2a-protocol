@@ -1,0 +1,173 @@
+"""`a2a hook permission` against a real hub app: away switch, phone decision, agent answers."""
+
+import json
+from typing import Any
+
+import anyio
+import pytest
+
+from a2a_protocol.cli.permission import action_for, decide, mask, render, summary_for
+from a2a_protocol.client import HubClient
+from a2a_protocol.mcp import create_server
+from a2a_protocol.server.sql import push_subscriptions
+from tests.ext.conftest import Agent, Env
+
+pytestmark = pytest.mark.anyio
+
+PUSH = {"tool_name": "Bash", "tool_input": {"command": "git push origin main"}, "cwd": "/work"}
+
+
+def test_action_names() -> None:
+    assert action_for("Bash", {"command": "git push origin main"}) == "git.push"
+    assert action_for("Bash", {"command": "FOO=1 /usr/bin/rm -rf build"}) == "bash.rm"
+    assert action_for("Bash", {"command": "git -C x status"}) == "bash.git"
+    assert action_for("Write", {"file_path": "a.py"}) == "file.write"
+    assert action_for("apply_patch", {}) == "file.write"
+    assert action_for("mcp__github__create_issue", {}) == "mcp.github.create_issue"
+    assert action_for("WebFetch", {}) == "webfetch"
+
+
+def test_secrets_are_masked_before_they_leave() -> None:
+    text = mask(
+        "curl -H 'Authorization: Bearer abcdefgh12345' API_KEY=sk-live-1234567890abcdef ghp_" + "a" * 36
+    )
+    assert "abcdefgh12345" not in text and "sk-live" not in text and "ghp_" not in text
+    assert "API_KEY=***" in text
+    assert summary_for("Write", {"file_path": ".env", "content": "TOKEN=x"}) == "Write .env"
+    assert len(summary_for("Bash", {"command": "echo " + "x" * 900})) == 500
+
+
+def test_answers_in_each_agents_format() -> None:
+    allow = json.loads(render("claude", ("allow", "")))
+    deny = json.loads(render("codex", ("deny", "no")))
+    assert allow["hookSpecificOutput"] == {
+        "hookEventName": "PermissionRequest",
+        "decision": {"behavior": "allow"},
+    }
+    assert deny["hookSpecificOutput"]["decision"] == {"behavior": "deny", "message": "no"}
+    assert render("qwen", None) == ""
+    assert json.loads(render("antigravity", ("allow", ""))) == {"decision": "auto_approve"}
+    assert json.loads(render("antigravity", None)) == {"decision": "allow"}
+    assert json.loads(render("opencode", ("deny", "no")))["status"] == "deny"
+    assert json.loads(render("opencode", None))["status"] == "ask"
+    assert json.loads(render("hermes", ("allow", "")))["choice"] == "once"
+
+
+async def hub(env: Env) -> tuple[HubClient, Agent, str]:
+    laptop, phone = await env.agent("laptop.claude"), await env.agent("phone")
+    session = await env.session(laptop)
+    async with env.hub.push.engine.begin() as conn:
+        await conn.execute(
+            push_subscriptions.insert().values(
+                endpoint="https://push.example/p", agent_id="phone", p256dh="k", auth="a", created_at=0
+            )
+        )
+    client = HubClient("https://hub.test", laptop.key, env.http, session=session)
+    return client, phone, session
+
+
+async def phone_answers(env: Env, phone: Agent, decision: dict[str, Any]) -> None:
+    """Waits for the request, then decides it the way the phone app does."""
+    with anyio.fail_after(5):
+        while not (pending := (await env.call(phone, "approval/List", {"state": "pending"}))["requests"]):
+            await anyio.sleep(0.01)
+    await env.call(phone, "approval/Decide", {"requestId": pending[0]["requestId"], **decision})
+
+
+async def no_wait(_: float) -> None:
+    await anyio.sleep(0)
+
+
+async def test_not_away_gives_no_decision(env: Env) -> None:
+    client, _, _ = await hub(env)
+    assert await decide(client, "claude", PUSH, 60, no_wait) is None
+
+
+async def test_away_waits_for_the_phone_and_a_session_answer_skips_the_next_wait(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    await env.call(phone, "approval/SetAway", {"away": True})
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(phone_answers, env, phone, {"decision": "approve", "grant": "session"})
+        first = await decide(client, "claude", PUSH, 60, no_wait)
+    second = await decide(client, "claude", PUSH, 60, no_wait)
+    request = (await env.call(phone, "approval/List", {"state": "decided"}))["requests"][0]
+
+    assert first == ("allow", "") and second == ("allow", "")
+    assert request["action"] == "git.push" and request["summary"] == "git push origin main"
+    assert request["details"] == {"tool": "Bash", "agent": "claude", "cwd": "/work"}
+
+
+async def test_a_rejection_carries_the_owners_note(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    await env.call(phone, "approval/SetAway", {"away": True})
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(phone_answers, env, phone, {"decision": "reject", "note": "not on main"})
+        verdict = await decide(client, "claude", PUSH, 60, no_wait)
+
+    assert verdict == ("deny", "The owner rejected this on their phone: not on main")
+
+
+async def test_no_answer_in_time_denies(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    await env.call(phone, "approval/SetAway", {"away": True})
+
+    verdict = await decide(client, "claude", PUSH, 0.05, no_wait)
+
+    assert verdict is not None and verdict[0] == "deny" and "nobody answered" in verdict[1]
+
+
+async def test_the_owner_coming_back_hands_the_prompt_to_the_agent(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    await env.call(phone, "approval/SetAway", {"away": True})
+
+    async def back() -> None:
+        await anyio.sleep(0.05)
+        await env.call(phone, "approval/SetAway", {"away": False})
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(back)
+        verdict = await decide(client, "claude", PUSH, 60, lambda _: anyio.sleep(0.01))
+
+    assert verdict is None
+
+
+async def test_an_unreachable_hub_gives_no_decision(env: Env) -> None:
+    _, laptop_key = await hub(env), (await env.agent("laptop.other")).key
+    client = HubClient("https://nowhere.invalid", laptop_key)
+    try:
+        assert await decide(client, "claude", PUSH, 60, no_wait) is None
+    finally:
+        await client.aclose()
+
+
+async def test_a_pre_tool_agent_lets_reads_through_without_asking(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    await env.call(phone, "approval/SetAway", {"away": True})
+    read = {"toolCall": {"name": "view_file", "args": {"AbsolutePath": "/work/a.py"}}}
+
+    assert await decide(client, "antigravity", read, 60, no_wait) is None
+    assert (await env.call(phone, "approval/List", {"state": "pending"}))["requests"] == []
+
+
+async def test_the_mcp_tool_asks_the_phone_only_while_away(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    server = create_server(lambda: client)
+
+    here = (
+        await server.call_tool("a2a_ask_approval", {"action": "deploy", "summary": "ship it"})
+    ).structured_content
+    await server.call_tool("a2a_away", {"state": "on"})
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(phone_answers, env, phone, {"decision": "approve", "note": "go"})
+        away = (
+            await server.call_tool(
+                "a2a_ask_approval", {"action": "deploy", "summary": "ship it", "wait_seconds": 30}
+            )
+        ).structured_content
+    status = (await server.call_tool("a2a_away", {})).structured_content
+
+    assert here is not None and here["state"] == "not_away"
+    assert away == {"state": "approved", "note": "go"}
+    assert status is not None and status["away"] is True

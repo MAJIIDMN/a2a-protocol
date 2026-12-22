@@ -5,7 +5,7 @@ and the MCP tools a coding agent gets from `a2a mcp`. Each command also prints i
 `--help`, for example `a2a schedule add --help`.
 
 [Set up](#set-up-a-device) · [Devices](#devices) · [Sessions](#sessions) ·
-[Tasks and inbox](#tasks-and-inbox) · [Approvals and grants](#approvals-and-grants) ·
+[Tasks and inbox](#tasks-and-inbox) · [Approvals and grants](#approvals-and-grants) · [Away mode](#away-mode) ·
 [Snapshots and files](#snapshots-and-files) · [Budgets](#budgets) · [Schedules](#schedules) ·
 [Running in the background](#running-in-the-background) · [a2a-hub](#a2a-hub-the-server) ·
 [MCP tools](#mcp-tools) · [Environment](#environment)
@@ -26,13 +26,14 @@ and the MCP tools a coding agent gets from `a2a mcp`. Each command also prints i
 
 | Command | What it is for |
 | --- | --- |
-| `a2a setup AGENT --invite LINK --name NAME` | Enroll a coding agent as its own device and connect it: adds the `a2a` MCP server and hooks or a rules block. `AGENT` is `claude`, `opencode`, `antigravity` or `generic`. `--dry-run` shows the changes first; `generic` takes `--mcp-config FILE` and `--rules FILE`. Without `--invite` it only connects an agent whose device is already enrolled. |
+| `a2a setup AGENT --invite LINK --name NAME` | Enroll a coding agent as its own device and connect it: adds the `a2a` MCP server and hooks or a rules block. `AGENT` is `claude`, `codex`, `qwen`, `opencode`, `antigravity`, `hermes` or `generic`; the first six also get the permission hook for [away mode](#away-mode). `--dry-run` shows the changes first; `generic` takes `--mcp-config FILE` and `--rules FILE`. Without `--invite` it only connects an agent whose device is already enrolled. |
 | `a2a enroll LINK --name NAME` | Enroll this machine as a device without touching any agent's files. `--key FILE` picks where the new key goes (default `A2A_KEY` or `~/.a2a/device.pem`). A bare code needs `--hub URL` the first time. |
 | `a2a rules` | Print the A2A rules block, which tells an agent without hooks to call `a2a_whoami` first. `--write FILE` puts it in a rules file between markers, replacing an older block. |
 | `a2a doctor` | Check each link from this folder to the hub: config, key file and its permissions, hub reachable, device signs in, folder session exists, which agents are set up. Exits 1 when a check fails. |
 | `a2a whoami` | This device, the hub, the current session, every session it is in and its presence. |
 | `a2a mcp` | Serve the MCP tools on stdio. Agents start it themselves; `a2a setup` writes the command. |
-| `a2a hook` | Print what waits in the hub, for Claude Code's start-up and prompt hooks. `a2a setup claude` installs it. |
+| `a2a hook` | Print what waits in the hub, for an agent's start-up and prompt hooks. `a2a setup` installs it. |
+| `a2a hook permission --agent AGENT` | Answer an agent's permission prompt: while you are away it asks your phone and waits (`--timeout SECONDS`, default 600, then denies); otherwise it stays out of the way. `a2a setup` installs it. |
 | `a2a completion SHELL` | Print a Tab-completion script for `bash`, `zsh` or `fish`. It completes commands, flags and fixed choices, made from the same parser as `--help`. |
 
 ```bash
@@ -105,6 +106,26 @@ A worker pauses a risky action, such as `git.push`, until another device of the 
 | `a2a grants` | Grants on your devices: who may run what without asking, how often it was used, expiry. Filter with `--session`, `--device`, `--state`; `--history` adds each use. |
 | `a2a grant add DEVICE ACTION` | Let one of your devices run one action in a session without asking, for example `git.push`. `--expires SECONDS` ends it on its own. |
 | `a2a grant revoke GRANT_ID` | End a grant at once. |
+
+## Away mode
+
+While you are away, coding agents on every machine send their permission prompts to your phone
+instead of waiting in a window nobody watches. The phone offers Once, This session (a grant for
+12 hours), Always (a grant until you revoke it) and Deny; no answer in 10 minutes denies.
+
+| Command | What it is for |
+| --- | --- |
+| `a2a away on` | Say you are away. Refused until one of your devices has notifications on in `/app`. |
+| `a2a away off` | You are back: agents ask in their own window again, including prompts already waiting. |
+| `a2a away status` | Whether away is on and how many of your devices get notifications. |
+
+| Agent | How its prompts reach the phone |
+| --- | --- |
+| Claude Code, Codex, Qwen Code | `PermissionRequest` hook (Codex asks you to trust the hook once) |
+| OpenCode | A plugin in `~/.config/opencode/plugins/` on its permission evaluation |
+| Antigravity | `PreToolUse` hook in the a2a plugin; reads and a2a tools pass without asking |
+| Hermes Agent | An approval transport plugin; Hermes falls back to its own prompt when you are not away |
+| Claude Desktop, Cursor and other MCP clients | Advisory only: the rules ask the agent to call `a2a_ask_approval` before risky steps |
 
 ## Snapshots and files
 
@@ -199,6 +220,8 @@ only when you tell the agent to; their descriptions say so to the agent.
 | `a2a_session_archive` | Archive or restore a session (asks). |
 | `a2a_approvals` | Requests waiting for a decision. |
 | `a2a_decide` | Approve or reject (asks). |
+| `a2a_away` | Read away mode; turn it on or off (asks). |
+| `a2a_ask_approval` | Ask your phone before a risky step while you are away; for agents without a permission hook. |
 | `a2a_grants` | Grants on your devices. |
 | `a2a_grant` | Add a grant (asks). |
 | `a2a_grant_revoke` | Revoke a grant (asks). |
@@ -224,5 +247,5 @@ only when you tell the agent to; their descriptions say so to the agent.
 
 There is no command for a phone: open an invite link from `a2a device add` in its browser. The page
 enrolls the browser as a device; afterwards `/app` on the hub lists the requests waiting for you,
-approves or rejects them, and turns on notifications. See
+answers them (once, for the session, always, or deny), and turns on notifications. See
 [README: Approve from your phone](../README.md#approve-from-your-phone).

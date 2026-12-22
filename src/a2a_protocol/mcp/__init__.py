@@ -12,6 +12,7 @@ import anyio
 from mcp.server.mcpserver import MCPServer
 
 from a2a_protocol.cli import ack_client
+from a2a_protocol.cli.permission import ask_phone, mask
 from a2a_protocol.client import ClientConfig, HubClient
 
 OWNER_ONLY = " Call this only when the user asks for it."
@@ -252,10 +253,38 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
     async def a2a_decide(
         request_id: str, decision: Literal["approve", "reject"], note: str = ""
     ) -> dict[str, Any]:
-        task = await client().call(
+        result = await client().call(
             "approval/Decide", {"requestId": request_id, "decision": decision, "note": note}
         )
-        return {"taskId": task.get("id"), "state": task.get("status", {}).get("state")}
+        if "status" not in result:  # a request without a task comes back as the request
+            return {"requestId": request_id, "state": result.get("state")}
+        return {"taskId": result.get("id"), "state": result.get("status", {}).get("state")}
+
+    @server.tool(
+        description="Away mode: while on, agents send their permission prompts to the owner's phone. "
+        "Read it with state=status; change it only when the user asks."
+    )
+    async def a2a_away(state: Literal["on", "off", "status"] = "status") -> dict[str, Any]:
+        if state == "status":
+            return dict(await client().call("approval/Away"))
+        return dict(await client().call("approval/SetAway", {"away": state == "on"}))
+
+    @server.tool()
+    async def a2a_ask_approval(action: str, summary: str, wait_seconds: int = 300) -> dict[str, Any]:
+        """Before a risky step (push, delete, deploy, spending money), ask the owner. When they are away
+        this waits for their phone, up to `wait_seconds` (at most 600); when they are here it says so and
+        you ask them in the chat. Proceed only on "approved"."""
+        if not (await client().call("approval/Away"))["away"]:
+            return {"state": "not_away", "message": "The owner is at the machine: ask them in this chat."}
+        wait = max(10, min(int(wait_seconds), 600))
+        request = await ask_phone(
+            client(), action, mask(summary)[:500], {"tool": "a2a_ask_approval", "agent": "mcp"}, wait
+        )
+        if request is None:
+            return {"state": "not_away", "message": "The owner is back: ask them in this chat."}
+        if request["state"] == "pending":
+            return {"state": "expired", "message": f"No answer from the phone within {wait} seconds."}
+        return {"state": request["state"], "note": (request.get("decision") or {}).get("note", "")}
 
     @server.tool()
     async def a2a_grants(session: str = "", device: str = "", history: bool = False) -> dict[str, Any]:
