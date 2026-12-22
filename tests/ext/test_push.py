@@ -2,6 +2,7 @@
 
 import base64
 import json
+import logging
 import os
 from typing import Any
 
@@ -79,6 +80,21 @@ async def test_the_owners_other_browsers_get_an_encrypted_push_for_an_approval_r
     assert request.headers["content-encoding"] == "aes128gcm" and int(request.headers["ttl"]) > 0
     assert note["requestId"] == "r1" and "git.push" in note["title"] and note["url"] == "/app"
     assert "Push 2 commits" in note["body"]
+
+
+async def test_each_push_send_is_logged_without_the_endpoint(
+    env: Env, caplog: pytest.LogCaptureFixture
+) -> None:
+    push_service(env)
+    phone = await env.agent("phone")
+    await env.call(phone, "push/Subscribe", Browser("https://push.example/send/secret-path").subscription)
+
+    with caplog.at_level(logging.INFO, logger="a2a_protocol.ext.push"):
+        await ask_approval(env)
+
+    logged = [r.getMessage() for r in caplog.records]
+    assert any("phone" in m and "201" in m for m in logged)
+    assert not any("secret-path" in m for m in logged)
 
 
 async def test_a_subscription_the_push_service_calls_gone_is_removed(env: Env) -> None:

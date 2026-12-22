@@ -156,6 +156,7 @@ class Push:
             except httpx.HTTPError as e:
                 logger.warning("push to %s failed: %s", urlsplit(row.endpoint).hostname, e)
                 continue
+            logger.info("push to %s via %s: %s", row.agent_id, urlsplit(row.endpoint).hostname, status)
             if status in (404, 410):
                 gone.append(row.endpoint)
             elif status < 300:
