@@ -82,8 +82,10 @@
       <p class="meta muted small"></p>
       <input class="note" type="text" placeholder="Note (optional)" aria-label="Note for the agent">
       <div class="buttons">
-        <button class="approve" type="button">Approve</button>
-        <button class="reject danger" type="button">Reject</button>
+        <button class="approve" type="button">Once</button>
+        <button class="session" type="button" title="Approve this action for this device and session for 12 hours">This session</button>
+        <button class="always" type="button" title="Approve this action for this device and session until you revoke it">Always</button>
+        <button class="reject danger" type="button">Deny</button>
       </div>
     </li>
   </template>

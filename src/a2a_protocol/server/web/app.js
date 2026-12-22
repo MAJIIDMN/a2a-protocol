@@ -132,12 +132,22 @@ async function showRequests() {
     card.querySelector(".meta").textContent =
       `${request.requestedByName} in ${request.sessionName}${risk} · expires ${when(request.expiresAt)}`;
     const note = card.querySelector(".note");
-    for (const decision of ["approve", "reject"]) {
-      card.querySelector(`.${decision}`).addEventListener("click", async (event) => {
+    // A grant needs a session; a request outside one can only be approved once.
+    if (!request.contextId) for (const name of ["session", "always"]) card.querySelector(`.${name}`).remove();
+    const answers = {
+      approve: { decision: "approve", said: "Approved once." },
+      session: { decision: "approve", grant: "session", said: "Approved for this session (12 hours)." },
+      always: { decision: "approve", grant: "always", said: "Approved until you revoke it." },
+      reject: { decision: "reject", said: "Denied." },
+    };
+    for (const [name, answer] of Object.entries(answers)) {
+      card.querySelector(`.${name}`)?.addEventListener("click", async (event) => {
         for (const button of card.querySelectorAll("button")) button.disabled = true;
         try {
-          await rpc("approval/Decide", { requestId: request.requestId, decision, note: note.value });
-          say(decision === "approve" ? "Approved." : "Rejected.");
+          const params = { requestId: request.requestId, decision: answer.decision, note: note.value };
+          if (answer.grant) params.grant = answer.grant;
+          await rpc("approval/Decide", params);
+          say(answer.said);
           card.remove();
           $("empty").hidden = list.children.length > 0;
         } catch (error) {

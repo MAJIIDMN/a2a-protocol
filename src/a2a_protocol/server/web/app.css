@@ -67,8 +67,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card { padding: 1rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; }
 .card p { margin: 0 0 0.4rem; }
 .action { font-weight: 700; }
-.buttons { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
-.buttons button { flex: 1; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.buttons button { flex: 1 1 40%; }
 #status:empty { display: none; }
 #status { padding: 0.6rem 0.75rem; border-left: 3px solid var(--accent); background: var(--card); }
 details { margin-top: 1rem; }
