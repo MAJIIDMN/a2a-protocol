@@ -154,12 +154,14 @@ async def test_the_approval_app_is_served_with_a_strict_content_policy(env: Env)
     app = await env.http.get("/app")
     script = await env.http.get("/app.js")
     worker = await env.http.get("/sw.js")
+    shared = await env.http.get("/hub.js")
     manifest = await env.http.get("/manifest.webmanifest")
 
     assert app.status_code == 200 and app.headers["content-type"].startswith("text/html")
     assert "script-src 'self'" in app.headers["content-security-policy"]
     assert script.headers["content-type"].startswith("text/javascript")
     assert worker.status_code == 200 and "showNotification" in worker.text
+    assert 'importScripts("/hub.js")' in worker.text and "async function rpc" in shared.text
     assert manifest.json()["start_url"] == "/app"
 
 
@@ -178,3 +180,44 @@ async def test_a_key_exported_by_a_browser_enrolls_a_device(env: Env) -> None:
     enrolled = await env.http.post("/enroll", json={"code": code, "label": "phone", "publicJwk": jwk})
 
     assert enrolled.status_code == 201 and enrolled.json()["deviceName"] == "majiid.phone"
+
+
+async def finish(env: Env, worker: Any, task_id: str, state: str, text: str, **metadata: Any) -> None:
+    message = {"messageId": os.urandom(4).hex(), "role": "ROLE_AGENT", "parts": [{"text": text}]}
+    if metadata:
+        message["metadata"] = metadata
+    status = {"state": state, "message": message}
+    await env.call(worker, "inbox/Update", {"taskId": task_id, "status": status})
+
+
+async def test_the_browser_that_sent_a_task_hears_when_it_ends_or_needs_an_answer(env: Env) -> None:
+    sent = push_service(env)
+    phone, laptop, worker = await env.agent("phone"), await env.agent("laptop"), await env.agent("vps.w")
+    browsers = {name: Browser(f"https://push.example/send/{name}") for name in ("phone", "laptop")}
+    await env.call(phone, "push/Subscribe", browsers["phone"].subscription)
+    await env.call(laptop, "push/Subscribe", browsers["laptop"].subscription)
+    task = (await env.send(phone, "vps.w", "run the tests"))["result"]["task"]
+
+    await finish(env, worker, task["id"], "TASK_STATE_WORKING", "running")
+    await finish(env, worker, task["id"], "TASK_STATE_INPUT_REQUIRED", "Which branch?")
+    await finish(env, worker, task["id"], "TASK_STATE_COMPLETED", "All 12 tests pass. " + "x" * 300)
+
+    assert [str(r.url) for r in sent] == ["https://push.example/send/phone"] * 2
+    asked, done = (browsers["phone"].read(r.content) for r in sent)
+    assert asked["type"] == "task" and asked["taskId"] == task["id"] and "answer" in asked["title"]
+    assert asked["body"] == "Which branch?" and asked["url"] == f"/app#task={task['id']}"
+    assert "vps.w" in done["title"] and done["body"].startswith("All 12 tests pass.")
+    assert len(done["body"]) <= 200
+
+
+async def test_an_approval_pause_is_pushed_once_as_an_approval(env: Env) -> None:
+    sent = push_service(env)
+    phone, worker = await env.agent("phone"), await env.agent("vps.w")
+    browser = Browser("https://push.example/send/phone")
+    await env.call(phone, "push/Subscribe", browser.subscription)
+    task = (await env.send(phone, "vps.w", "push it"))["result"]["task"]
+
+    pause = {"action": "git.push"}
+    await finish(env, worker, task["id"], "TASK_STATE_INPUT_REQUIRED", "Push?", approval=pause)
+
+    assert [browser.read(r.content)["type"] for r in sent] == ["approval"]

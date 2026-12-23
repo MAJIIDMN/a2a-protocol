@@ -2,7 +2,8 @@
 
 A browser device subscribes with what `PushManager.subscribe()` returns. When a device asks for an
 approval, the hub encrypts a short note for every subscription of its owner's other devices and
-posts it to the browser's push service. Push services answer 404 or 410 for a subscription that is
+posts it to the browser's push service. A browser that sent a task also hears when the task ends or
+needs an answer. Push services answer 404 or 410 for a subscription that is
 gone, and the hub drops it.
 """
 
@@ -20,6 +21,7 @@ import http_ece  # type: ignore[import-untyped]
 import httpx
 import jwt
 import sqlalchemy as sa
+from a2a.types import TaskState, TaskStatus
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -32,6 +34,12 @@ from a2a_protocol.server.sql import clients, devices, push_subscriptions
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/push/v1"
 MAX_PER_DEVICE = 10
 TTL_SECONDS = 24 * 3600
+TASK_NOTES = {
+    TaskState.TASK_STATE_COMPLETED: "{agent} finished",
+    TaskState.TASK_STATE_FAILED: "{agent} failed",
+    TaskState.TASK_STATE_REJECTED: "{agent} refused the task",
+    TaskState.TASK_STATE_INPUT_REQUIRED: "{agent} needs an answer",
+}
 logger = logging.getLogger(__name__)
 
 
@@ -146,6 +154,16 @@ class Push:
                 devices.c.owner_id == owner, devices.c.device_id != device_id, clients.c.disabled.is_(False)
             )
         )
+        return await self._deliver(query, note)
+
+    async def notify_device(self, device_id: str, note: dict[str, Any]) -> int:
+        """Sends `note` to the subscriptions of `device_id` itself."""
+        if self.vapid_key is None:
+            return 0
+        query = sa.select(push_subscriptions).where(push_subscriptions.c.agent_id == device_id)
+        return await self._deliver(query, note)
+
+    async def _deliver(self, query: sa.Select[Any], note: dict[str, Any]) -> int:
         async with self.engine.connect() as conn:
             rows = (await conn.execute(query)).all()
         data = json.dumps(note).encode()
@@ -209,6 +227,30 @@ class Push:
             await self.notify_owner_of(device_id, note)
         except Exception:
             logger.exception("push for approval %s failed", request.get("requestId"))
+
+    async def task_status(
+        self, agent_id: str, sender: str, task_id: str, context_id: str, status: TaskStatus
+    ) -> None:
+        """Status observer: tells the sender's browsers a task ended or needs an answer."""
+        title = TASK_NOTES.get(status.state)
+        if title is None or "approval" in status.message.metadata:
+            return  # approvals have their own note
+        async with self.engine.connect() as conn:
+            label = (
+                await conn.execute(sa.select(devices.c.label).where(devices.c.device_id == agent_id))
+            ).scalar()
+        text = " ".join(part.text for part in status.message.parts if part.text).strip()
+        note = {
+            "type": "task",
+            "taskId": task_id,
+            "title": title.format(agent=label or agent_id),
+            "body": text[:197] + "..." if len(text) > 200 else text,
+            "url": f"/app#task={task_id}",
+        }
+        try:
+            await self.notify_device(sender, note)
+        except Exception:
+            logger.exception("push for task %s failed", task_id)
 
     def extension(self) -> Extension:
         return Extension(

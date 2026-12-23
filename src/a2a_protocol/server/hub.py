@@ -171,6 +171,7 @@ def create_hub(
     schedules = Schedules(engine, directory, sessions, inbox)
     push = Push(engine, base, config.vapid_key)
     approvals.request_observers.append(push.approval_requested)
+    inbox.status_observers.append(push.task_status)
 
     async def session_event(
         device: str, sender: str, session_id: str, kind: str, data: dict[str, Any]
