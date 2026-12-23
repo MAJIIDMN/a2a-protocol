@@ -121,12 +121,17 @@ async def ask_phone(
     details: dict[str, Any],
     timeout: float,
     sleep: Callable[[float], Awaitable[None]] = anyio.sleep,
+    *,
+    session: str | None = None,
+    while_away: bool = True,
 ) -> dict[str, Any] | None:
-    """Opens a request in the current session and waits; the final request, or None once away is off."""
-    try:
-        session: str | None = await c.session_id()
-    except HubError:
-        session = None
+    """Opens a request in `session` (default the current one) and waits; the final request, or None
+    once away is off when `while_away`."""
+    if session is None:
+        try:
+            session = await c.session_id()
+        except HubError:
+            session = None
     params: dict[str, Any] = {
         "action": action,
         "summary": summary,
@@ -139,7 +144,7 @@ async def ask_phone(
     deadline = time.monotonic() + timeout
     while request["state"] == "pending" and time.monotonic() < deadline:
         await sleep(POLL_SECONDS)
-        if not (await c.call("approval/Away"))["away"]:
+        if while_away and not (await c.call("approval/Away"))["away"]:
             return None
         request = dict(await c.call("approval/Get", {"requestId": request["requestId"]}))
     return request

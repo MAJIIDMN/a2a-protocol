@@ -19,7 +19,10 @@ from typing import Any
 import anyio
 import yaml
 
+from a2a_protocol.cli.permission import ask_phone
 from a2a_protocol.client import ClientConfig, HubClient, HubError
+from a2a_protocol.worker.acp import DEFAULT_TOOLS as DEFAULT_ACP
+from a2a_protocol.worker.acp import Acp
 from a2a_protocol.worker.claude import ClaudeCode
 from a2a_protocol.worker.command import PRESETS, Command
 from a2a_protocol.worker.notify import Notifier, default_command, desktop
@@ -61,6 +64,12 @@ class WorkerConfig:
     runner: Runner
     state_file: Path
     heartbeat_seconds: float = 60
+    approval_seconds: float = 600
+    """How long an ACP agent's permission prompt waits for the owner before it is refused."""
+
+    def __post_init__(self) -> None:
+        if isinstance(self.runner, Acp):
+            self.runner.approvals = list(self.policy.approvals)
 
     @classmethod
     def load(cls, path: Path) -> WorkerConfig:
@@ -120,6 +129,12 @@ def build_runner(spec: dict[str, Any], workdir: Path) -> Runner:
         return OpenCode(
             binary=str(spec.get("binary", "opencode")), permission=dict(spec.get("tools") or {}), **common
         )
+    if kind == "acp":
+        command = spec.get("command")
+        if not command:
+            raise ValueError("runner type acp needs `command`, such as [opencode, acp]")
+        tools = [str(t) for t in spec["tools"]] if spec.get("tools") else list(DEFAULT_ACP)
+        return Acp(command=[str(a) for a in command], tools=tools, **common)
     if kind == "command":
         preset = PRESETS.get(str(spec.get("preset", "")), {})
         if spec.get("preset") and not preset:
@@ -129,7 +144,7 @@ def build_runner(spec: dict[str, Any], workdir: Path) -> Runner:
             raise ValueError("runner type command needs `command` or `preset`")
         model_args = spec.get("model_args", preset.get("model_args", []))
         return Command(command=[str(a) for a in command], model_args=[str(a) for a in model_args], **common)
-    raise ValueError(f"unknown runner type {kind}; use claude, opencode or command")
+    raise ValueError(f"unknown runner type {kind}; use claude, opencode, acp or command")
 
 
 def instructions(agent_id: str, policy: Policy) -> str:
@@ -152,6 +167,26 @@ class Worker:
         self._seen: deque[str] = deque(maxlen=1000)
         self._current: tuple[str, anyio.CancelScope] | None = None
         self._queue_send, self._queue_recv = anyio.create_memory_object_stream[dict[str, Any]](100)
+        self._context = ""
+        if isinstance(config.runner, Acp):
+            config.runner.ask = self._ask_owner
+
+    async def _ask_owner(self, action: str, summary: str, details: dict[str, Any]) -> bool:
+        """An ACP agent's permission prompt for an approval action: the owner answers on the hub."""
+        try:
+            request = await ask_phone(
+                self.client,
+                action,
+                summary,
+                {**details, "agent": "acp"},
+                self.config.approval_seconds,
+                session=self._context,
+                while_away=False,
+            )
+        except HubError as e:
+            logger.warning("approval request for %s failed: %s", action, e)
+            return False
+        return request is not None and request["state"] == "approved"
 
     def _load_state(self) -> dict[str, str]:
         try:
@@ -224,6 +259,7 @@ class Worker:
     async def handle(self, item: dict[str, Any]) -> None:
         """Runs one message item to an end state, an approval request, or a cancel."""
         task_id, context_id = item["taskId"], item["contextId"]
+        self._context = context_id
         message = item.get("message", {})
         decision = message.get("metadata", {}).get("approval")
         text = "\n".join(p["text"] for p in message.get("parts", []) if "text" in p)
