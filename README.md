@@ -21,7 +21,7 @@ device runs on its own machine in practice; here both run in one terminal.</sub>
 [Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.8.0 turns the phone into a remote: send tasks to a device from `/app`, get a
+> Version 0.8 turns the phone into a remote: send tasks to a device from `/app`, get a
 > notification when they finish or need an answer, approve from the notification itself, and run
 > any ACP agent as a worker. 0.7.0 added away mode: `a2a away on` sends the permission prompts of
 > Claude Code, Codex, Qwen Code, OpenCode, Antigravity and Hermes to your phone. 0.6 added the
@@ -97,14 +97,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block (with the `a2a_ask_approval` rule) there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.8.0 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.8.1 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.8.0
+a2a 0.8.1
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -430,7 +430,7 @@ security model.
 - [x] Tab completion for bash, zsh and fish; Apache-2.0 license, v0.6.1
 - [x] M29: worker approvals survive a restart, push sends logged, v0.6.3
 - [x] M30-M32: away mode, permission hooks for six agents, `a2a_ask_approval`, v0.7.0
-- [x] M33-M34: tasks, task notifications, notification buttons and away mode on the phone; ACP worker runner, v0.8.0
+- [x] M33-M34: tasks, task notifications, notification buttons and away mode on the phone; ACP worker runner, v0.8.0; mode fix for ACP agents, v0.8.1
 
 Next: idle-based away, more agents on request (Copilot CLI, Cursor, Gemini CLI, Goose), and
 trying the Codex, Qwen Code and Hermes hooks with the real agents.
@@ -470,7 +470,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-277 passed, 10 skipped in 46.70s
+277 passed, 10 skipped in 47.32s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to
