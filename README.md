@@ -98,14 +98,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block (with the `a2a_ask_approval` rule) there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.8.1 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.8.2 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.8.1
+a2a 0.8.2
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -231,7 +231,9 @@ approvals:                  # actions that wait for a human, and the tools they 
 
 An `acp` runner is the ACP client: the agent's permission prompts come to the worker. Actions in
 `tools` are allowed, actions in `approvals` wait on the hub for you (your phone gets the request,
-and the agent waits up to 10 minutes), and the rest are refused. It limits only what the agent
+and the agent waits up to 10 minutes), and the rest are refused. A shell command that can run
+another one (`ls && make`, a pipe, `$(...)`, a redirect, `VAR=x ls`) is never `bash.ls`: its action
+is `shell.compound.HASH`, so list `shell.compound.*` in `approvals` to be asked about those. It limits only what the agent
 asks about: the runner switches the session to the agent's `default` mode when it offers one
 (`mode:` picks another, `model:` picks a model such as `haiku`). Tried with Claude Code through
 `claude-agent-acp` (npm `@agentclientprotocol/claude-agent-acp`) on a subscription: reads and
@@ -431,7 +433,7 @@ security model.
 - [x] Tab completion for bash, zsh and fish; Apache-2.0 license, v0.6.1
 - [x] M29: worker approvals survive a restart, push sends logged, v0.6.3
 - [x] M30-M32: away mode, permission hooks for six agents, `a2a_ask_approval`, v0.7.0
-- [x] M33-M34: tasks, task notifications, notification buttons and away mode on the phone; ACP worker runner, v0.8.0; mode fix for ACP agents, v0.8.1
+- [x] M33-M34: tasks, task notifications, notification buttons and away mode on the phone; ACP worker runner, v0.8.0; mode fix for ACP agents, v0.8.1; grants no longer cover chained shell commands, v0.8.2
 
 Next: idle-based away, more agents on request (Copilot CLI, Cursor, Gemini CLI, Goose), and
 trying the Codex, Qwen Code and Hermes hooks with the real agents.
@@ -471,7 +473,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-277 passed, 10 skipped in 47.32s
+296 passed, 10 skipped in 49.43s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to

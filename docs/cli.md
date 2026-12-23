@@ -113,6 +113,11 @@ While you are away, coding agents on every machine send their permission prompts
 instead of waiting in a window nobody watches. The phone offers Once, This session (a grant for
 12 hours), Always (a grant until you revoke it) and Deny; no answer in 10 minutes denies.
 
+A grant for `bash.ls` covers `ls` with any arguments, and nothing chained to it. A command with
+`;`, `&&`, `|`, a redirect, `$(...)`, a comment, an unquoted newline or a leading `VAR=value` gets
+the action `shell.compound.HASH`, so This session and Always cover only that exact command.
+Programs outside the system `bin` folders keep their path: `/tmp/ls` is `bash./tmp/ls`.
+
 | Command | What it is for |
 | --- | --- |
 | `a2a away on` | Say you are away. Refused until one of your devices has notifications on in `/app`. |

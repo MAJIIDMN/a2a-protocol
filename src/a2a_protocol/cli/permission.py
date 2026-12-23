@@ -7,6 +7,7 @@ before away is known: the hook gives no decision, so the agent asks in its own w
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shlex
@@ -41,6 +42,12 @@ SECRETS = [
 ASSIGNED = re.compile(
     r"(?i)\b([\w-]*(key|token|secret|passw(or)?d|pwd|credential)[\w-]*)(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
 )
+# One plain command: no operator, substitution, redirect, comment or newline outside quotes.
+SIMPLE_COMMAND = re.compile(
+    r"""(?:[^'"\\`$;&|<>()#\r\n]|\\[^\r\n]|'[^']*'|"(?:[^"\\`$]|\\.|\$(?![({]))*"|\$(?![({'"])|(?<=\S)\#)*+""",
+    re.S,
+)
+SYSTEM_PATH = re.compile(r"^/(usr/(local/)?)?s?bin/(?=[^/]+$)")
 POLL_SECONDS = 2.0
 
 Verdict = tuple[str, str] | None
@@ -61,7 +68,7 @@ def tool_call(agent: str, event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         return str(call.get("name", "")), dict(call.get("args") or {})
     if agent == "opencode":  # the plugin sends the permission evaluation: action, resources, metadata
         resources = [str(r) for r in event.get("resources") or []]
-        details = {"command": " ".join(resources), "path": resources[0] if resources else ""}
+        details = {"command": "\n".join(resources), "path": resources[0] if resources else ""}
         return str(event.get("action", "")), {**details, **dict(event.get("metadata") or {})}
     return str(event.get("tool_name", "")), dict(event.get("tool_input") or {})
 
@@ -75,14 +82,14 @@ def action_for(tool: str, tool_input: dict[str, Any]) -> str:
     """A dotted action name, the unit grants are given for: `git.push`, `bash.rm`, `file.write`."""
     name = tool.lower()
     if name in SHELL_TOOLS:
-        try:
-            words = shlex.split(command_of(tool_input))
-        except ValueError:
-            words = command_of(tool_input).split()
-        words = [w for w in words if not re.fullmatch(r"\w+=.*", w)]  # leading VAR=value
-        if not words:
+        command = command_of(tool_input).strip()
+        if not command:
             return "bash"
-        first = words[0].rsplit("/", 1)[-1]
+        words = shlex.split(command) if SIMPLE_COMMAND.fullmatch(command) else []
+        if not words or re.match(r"\w+=", words[0]):
+            # It can run more than its first word says, so a grant covers this exact text only.
+            return f"shell.compound.{hashlib.sha256(command.encode(errors='surrogatepass')).hexdigest()[:16]}"
+        first = SYSTEM_PATH.sub("", words[0])
         if first == "git" and len(words) > 1 and not words[1].startswith("-"):
             return f"git.{words[1]}"
         return f"bash.{first}"

@@ -61,13 +61,17 @@ async def test_acp_runner_answers_and_resumes_its_session_without_replayed_histo
 
 async def test_listed_tools_pass_and_unlisted_ones_are_refused(env: Env, tmp_path: Path) -> None:
     answers = await run_task(
-        env, tmp_path, ["run: ls -la", "read: README.md", "run: rm -rf build"], acp(tmp_path)
+        env,
+        tmp_path,
+        ["run: ls -la", "read: README.md", "run: rm -rf build", "run: ls && rm -rf build"],
+        acp(tmp_path, ("file.read", "bash.*ls")),
     )
 
     assert [a.split(" (")[0] for a in answers] == [
         "done: run: ls -la [yes]",
         "done: read: README.md [yes]",
         "done: run: rm -rf build [no]",
+        "done: run: ls && rm -rf build [no]",
     ]
 
 
