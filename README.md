@@ -469,7 +469,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-269 passed, 10 skipped in 39.73s
+277 passed, 10 skipped in 46.70s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to

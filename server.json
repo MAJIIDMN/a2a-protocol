@@ -4,12 +4,12 @@
   "title": "A2A hub",
   "description": "Lets coding agents on different machines message, delegate and share sessions through an A2A hub.",
   "repository": { "url": "https://github.com/MAJIIDMN/a2a-protocol", "source": "github" },
-  "version": "0.7.0",
+  "version": "0.8.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "a2a-hub-protocol",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "runtimeHint": "uvx",
       "transport": { "type": "stdio" },
       "environmentVariables": [
