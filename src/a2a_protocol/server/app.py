@@ -94,6 +94,7 @@ WEB_FILES = {
     "/app": ("app.html", "text/html; charset=utf-8"),
     ENROLL_PATH: ("app.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/hub.js": ("hub.js", "text/javascript; charset=utf-8"),
     "/app.css": ("app.css", "text/css; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),

@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#0f172a">
-  <title>A2A hub approvals</title>
+  <title>A2A hub</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/icon.svg">
   <link rel="stylesheet" href="/app.css">
+  <script src="/hub.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -35,8 +36,8 @@
       </form>
       <details>
         <summary>Connect a coding agent instead</summary>
-        <p>Run this on the machine, with <code>AGENT</code> one of claude, opencode, antigravity or
-          generic, and this page's link as <code>THIS LINK</code>:</p>
+        <p>Run this on the machine, with <code>AGENT</code> one of claude, codex, qwen, opencode,
+          antigravity, hermes or generic, and this page's link as <code>THIS LINK</code>:</p>
         <pre>uvx --from a2a-hub-protocol a2a setup AGENT --invite 'THIS LINK' --name MACHINE-AGENT</pre>
         <p class="small">The link works once. The code after the # never leaves your browser.
           <a href="https://github.com/MAJIIDMN/a2a-protocol#join-a-hub" rel="noreferrer">Guide</a></p>
@@ -58,6 +59,40 @@
       <p id="empty" class="muted" hidden>Nothing waits. Requests from your agents show up here.</p>
     </section>
 
+    <section id="away" hidden>
+      <h2>Away mode</h2>
+      <p id="away-text" class="muted"></p>
+      <button id="away-toggle" type="button"></button>
+    </section>
+
+    <section id="tasks" hidden>
+      <div class="row">
+        <h2>Tasks</h2>
+        <button id="tasks-refresh" class="quiet" type="button">Refresh</button>
+      </div>
+      <form id="send-form">
+        <label for="send-session">Session</label>
+        <select id="send-session" required></select>
+        <label for="send-to">Device</label>
+        <select id="send-to" required></select>
+        <label for="send-text">Task</label>
+        <textarea id="send-text" rows="3" required placeholder="What should the device do?"></textarea>
+        <button type="submit">Send</button>
+      </form>
+      <p id="nosession" class="muted small" hidden>This browser is in no session yet. Paste a join
+        link from <code>a2a session code NAME</code> below.</p>
+      <ul id="sent" class="cards"></ul>
+      <details>
+        <summary>Join a session</summary>
+        <form id="join-form">
+          <label for="join-link">Join link</label>
+          <input id="join-link" type="url" required placeholder="https://hub.example.com/join#join_..."
+            autocomplete="off" autocapitalize="none" spellcheck="false">
+          <button type="submit">Join</button>
+        </form>
+      </details>
+    </section>
+
     <section id="notify" hidden>
       <h2>Notifications</h2>
       <p id="notify-text" class="muted"></p>
@@ -74,6 +109,23 @@
       </details>
     </section>
   </main>
+
+  <template id="task">
+    <li class="card">
+      <p class="action"></p>
+      <p class="summary"></p>
+      <p class="answer"></p>
+      <p class="meta muted small"></p>
+      <form class="reply" hidden>
+        <input class="text" type="text" required placeholder="Your answer" aria-label="Answer for the device">
+        <button type="submit">Answer</button>
+      </form>
+      <div class="buttons">
+        <button class="cancel quiet" type="button">Cancel task</button>
+        <button class="dismiss quiet" type="button">Remove from list</button>
+      </div>
+    </li>
+  </template>
 
   <template id="request">
     <li class="card">

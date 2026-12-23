@@ -2,92 +2,10 @@
 // non-extractable and kept in IndexedDB, so it signs token requests but never leaves the browser.
 "use strict";
 
-const EXT = "https://github.com/MAJIIDMN/a2a-protocol/ext";
-const EXTENSIONS = ["approval", "push", "device"].map((name) => `${EXT}/${name}/v1`).join(", ");
-const ASSERTION_TYPE = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 const $ = (id) => document.getElementById(id);
-
-// Base64url and the small IndexedDB store.
-
-const b64 = (bytes) =>
-  btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const unb64 = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
-const b64json = (value) => b64(new TextEncoder().encode(JSON.stringify(value)));
-
-function store(mode, work) {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open("a2a-hub", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("device");
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const tx = open.result.transaction("device", mode);
-      const request = work(tx.objectStore("device"));
-      tx.oncomplete = () => resolve(request && request.result);
-      tx.onerror = () => reject(tx.error);
-    };
-  });
-}
-const loadDevice = () => store("readonly", (s) => s.get("self"));
-const saveDevice = (device) => store("readwrite", (s) => s.put(device, "self"));
-const dropDevice = () => store("readwrite", (s) => s.delete("self"));
-
-// Talking to the hub.
-
-let device = null;
-let token = null;
 
 function say(text) {
   $("status").textContent = text || "";
-}
-
-async function accessToken() {
-  if (token && token.expires > Date.now() / 1000 + 60) return token.value;
-  const now = Math.floor(Date.now() / 1000);
-  const header = b64json({ alg: "ES256", typ: "JWT", kid: device.deviceId });
-  const claims = b64json({
-    iss: device.deviceId,
-    sub: device.deviceId,
-    aud: `${location.origin}/oauth/token`,
-    iat: now,
-    exp: now + 60,
-    jti: crypto.randomUUID(),
-  });
-  const input = new TextEncoder().encode(`${header}.${claims}`);
-  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, device.privateKey, input);
-  const form = new URLSearchParams({
-    grant_type: "client_credentials",
-    client_assertion_type: ASSERTION_TYPE,
-    client_assertion: `${header}.${claims}.${b64(signature)}`,
-  });
-  const response = await fetch("/oauth/token", { method: "POST", body: form });
-  const body = await response.json();
-  if (!response.ok) {
-    const error = new Error(body.error_description || body.error || "the hub refused this device");
-    error.code = body.error;
-    throw error;
-  }
-  token = { value: body.access_token, expires: now + body.expires_in };
-  return token.value;
-}
-
-async function rpc(method, params = {}) {
-  const response = await fetch("/a2a", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${await accessToken()}`,
-      "Content-Type": "application/json",
-      "A2A-Version": "1.0",
-      "A2A-Extensions": EXTENSIONS,
-    },
-    body: JSON.stringify({ jsonrpc: "2.0", id: crypto.randomUUID(), method, params }),
-  });
-  const body = await response.json();
-  if (body.error) {
-    const error = new Error(body.error.message || "the hub refused the request");
-    error.code = body.error.code;
-    throw error;
-  }
-  return body.result;
 }
 
 // Enrolling this browser with an invite code.
@@ -162,6 +80,153 @@ async function showRequests() {
   $("empty").hidden = requests.length > 0;
 }
 
+// Away mode: while on, coding agents with a permission hook ask here instead of in their window.
+
+async function showAway() {
+  const { away, pushDevices } = await rpc("approval/Away");
+  $("away-text").textContent = away
+    ? "On. Your coding agents send their permission prompts here; no answer in 10 minutes denies."
+    : "Off. Your coding agents ask in their own window. Turn it on when you leave the machine.";
+  const button = $("away-toggle");
+  button.textContent = away ? "I'm back" : "I'm away";
+  button.dataset.away = away ? "1" : "";
+  button.title = pushDevices ? "" : "Turn on notifications first";
+}
+
+async function toggleAway() {
+  const away = !$("away-toggle").dataset.away;
+  await rpc("approval/SetAway", { away });
+  say(away ? "Away mode is on." : "Away mode is off.");
+  await showAway();
+}
+
+// Tasks this browser sends. The hub has no list of them, so the browser keeps the last few.
+
+const MAX_TASKS = 20;
+const TERMINAL = ["COMPLETED", "FAILED", "CANCELED", "REJECTED"];
+const loadTasks = async () => (await store("readonly", (s) => s.get("tasks"))) || [];
+const saveTasks = (tasks) => store("readwrite", (s) => s.put(tasks.slice(0, MAX_TASKS), "tasks"));
+const agentPath = (id) => `/agents/${encodeURIComponent(id)}/a2a`;
+const textOf = (message) => ((message && message.parts) || []).map((p) => p.text || "").join(" ").trim();
+const stateOf = (task) => String((task.status && task.status.state) || "").replace("TASK_STATE_", "");
+
+function option(value, label) {
+  const element = document.createElement("option");
+  element.value = value;
+  element.textContent = label;
+  return element;
+}
+
+async function showDevices() {
+  const select = $("send-to");
+  select.replaceChildren();
+  const session = $("send-session").value;
+  if (!session) return;
+  const { entries } = await rpc("directory/List", { session });
+  for (const entry of entries) {
+    if (entry.deviceId === device.deviceId) continue;
+    select.append(option(entry.deviceId, `${entry.deviceName} (${entry.presence})`));
+  }
+}
+
+async function showSessions() {
+  const { sessions } = await rpc("session/List");
+  const select = $("send-session");
+  const before = select.value;
+  select.replaceChildren(...sessions.map((s) => option(s.sessionId, s.sessionName)));
+  if (sessions.some((s) => s.sessionId === before)) select.value = before;
+  $("nosession").hidden = sessions.length > 0;
+  $("send-form").hidden = sessions.length === 0;
+  await showDevices();
+}
+
+async function send(to, message) {
+  const result = await rpc("SendMessage", { message: { messageId: crypto.randomUUID(), role: "ROLE_USER", ...message } }, agentPath(to));
+  return result.task || result;
+}
+
+async function showTasks() {
+  const tasks = await loadTasks();
+  const list = $("sent");
+  list.replaceChildren();
+  const wanted = location.hash.startsWith("#task=") ? location.hash.slice(6) : null;
+  for (const sent of tasks) {
+    const card = $("task").content.firstElementChild.cloneNode(true);
+    card.querySelector(".action").textContent = `To ${sent.toName}`;
+    card.querySelector(".summary").textContent = sent.text;
+    let task = null;
+    try {
+      task = await rpc("GetTask", { id: sent.id }, agentPath(sent.to));
+    } catch (error) {
+      card.querySelector(".answer").textContent = `Not readable: ${error.message}`;
+    }
+    const state = task ? stateOf(task) : "UNKNOWN";
+    if (task) {
+      const artifacts = task.artifacts || [];
+      card.querySelector(".answer").textContent =
+        textOf(task.status && task.status.message) || textOf(artifacts[artifacts.length - 1]);
+    }
+    card.querySelector(".meta").textContent = `${state.toLowerCase().replace("_", " ")} · ${sent.sessionName} · sent ${when(sent.sentAt)}`;
+    const reply = card.querySelector(".reply");
+    reply.hidden = state !== "INPUT_REQUIRED";
+    reply.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = reply.querySelector(".text");
+      try {
+        await send(sent.to, { taskId: sent.id, contextId: task.contextId, parts: [{ text: input.value }] });
+        say("Answer sent.");
+        await showTasks();
+      } catch (error) {
+        say(error.message);
+      }
+    });
+    const cancel = card.querySelector(".cancel");
+    cancel.hidden = !task || TERMINAL.includes(state);
+    cancel.addEventListener("click", guard(async () => {
+      await rpc("CancelTask", { id: sent.id }, agentPath(sent.to));
+      say("Task canceled.");
+      await showTasks();
+    }));
+    card.querySelector(".dismiss").addEventListener("click", guard(async () => {
+      await saveTasks((await loadTasks()).filter((t) => t.id !== sent.id));
+      card.remove();
+    }));
+    list.append(card);
+    if (sent.id === wanted) card.scrollIntoView({ block: "center" });
+  }
+}
+
+async function sendTask(event) {
+  event.preventDefault();
+  const to = $("send-to");
+  const session = $("send-session");
+  if (!to.value) throw new Error("No other device is in this session.");
+  const text = $("send-text").value.trim();
+  const task = await send(to.value, { contextId: session.value, parts: [{ text }] });
+  const entry = {
+    id: task.id,
+    to: to.value,
+    toName: to.selectedOptions[0].textContent.replace(/ \(.*\)$/, ""),
+    sessionName: session.selectedOptions[0].textContent,
+    text,
+    sentAt: new Date().toISOString(),
+  };
+  await saveTasks([entry, ...(await loadTasks())]);
+  $("send-text").value = "";
+  say("Task sent. You get a notification when it ends or needs an answer.");
+  await showTasks();
+}
+
+async function joinSession(event) {
+  event.preventDefault();
+  const link = $("join-link").value.trim();
+  const code = link.includes("#") ? link.slice(link.indexOf("#") + 1) : link;
+  const joined = await rpc("session/Join", { code });
+  $("join-link").value = "";
+  say(`Joined ${joined.sessionName || "the session"}.`);
+  await showSessions();
+}
+
 // Notifications.
 
 const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -188,8 +253,8 @@ async function showNotify() {
   }
   const subscribed = Notification.permission === "granted" && (await currentSubscription());
   text.textContent = subscribed
-    ? "On. This browser is told when one of your agents asks for an approval."
-    : "Get told when one of your agents asks for an approval, even with this page closed.";
+    ? "On. This browser is told when one of your agents asks for an approval or a task you sent ends."
+    : "Get told when one of your agents asks for an approval or a task you sent ends, even with this page closed.";
   $(subscribed ? "notify-off" : "notify-on").hidden = false;
 }
 
@@ -218,12 +283,12 @@ async function turnOff() {
 // Putting it together.
 
 function show(...ids) {
-  for (const id of ["invite", "nodevice", "approvals", "notify", "settings"]) $(id).hidden = !ids.includes(id);
+  for (const id of ["invite", "nodevice", "approvals", "away", "tasks", "notify", "settings"]) $(id).hidden = !ids.includes(id);
 }
 
 async function refresh() {
   try {
-    await showRequests();
+    await Promise.all([showRequests(), showAway(), showSessions(), showTasks()]);
   } catch (error) {
     if (error.code === "invalid_client") {
       say("The hub no longer accepts this device. It was disabled or removed; forget it here and use a new invite link.");
@@ -246,9 +311,11 @@ async function start() {
     show("nodevice");
     return;
   }
-  if (location.pathname !== "/app" || location.hash) history.replaceState(null, "", "/app");
+  if (location.pathname !== "/app" || (location.hash && !location.hash.startsWith("#task="))) {
+    history.replaceState(null, "", "/app");
+  }
   $("who").textContent = `Signed in as ${device.deviceName}`;
-  show("approvals", "notify", "settings");
+  show("approvals", "away", "tasks", "notify", "settings");
   await Promise.all([refresh(), showNotify()]);
 }
 
@@ -281,6 +348,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
   $("refresh").addEventListener("click", guard(refresh));
+  $("tasks-refresh").addEventListener("click", guard(showTasks));
+  $("away-toggle").addEventListener("click", guard(toggleAway));
+  $("send-session").addEventListener("change", () => showDevices().catch((error) => say(error.message)));
+  $("send-form").addEventListener("submit", (event) => sendTask(event).catch((error) => say(error.message)));
+  $("join-form").addEventListener("submit", (event) => joinSession(event).catch((error) => say(error.message)));
   $("notify-on").addEventListener("click", guard(async () => { await turnOn(); await showNotify(); }));
   $("notify-off").addEventListener("click", guard(async () => { await turnOff(); await showNotify(); }));
   $("forget").addEventListener("click", guard(async () => {
