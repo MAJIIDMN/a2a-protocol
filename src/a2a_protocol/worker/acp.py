@@ -140,7 +140,11 @@ class Acp:
     """Actions that wait for the owner; the worker fills them from the policy."""
     ask: Ask | None = None
     """Asks the owner; the worker sets it. Without it, approval actions are refused."""
+    mode: str | None = "default"
+    """The session mode to switch to when the agent offers it. Claude Code's ACP adapter starts in
+    `auto`, which decides permissions itself and never asks; `default` asks before changes."""
     model: str | None = None
+    """A value of the agent's `model` config option, such as haiku, when it offers one."""
     timeout_seconds: float = 1800
     max_output_bytes: int = 200_000
     # shortcut: an agent without session/load starts fresh on each task; snapshots are not added then
@@ -196,6 +200,20 @@ class Acp:
             _kill(process)
         return result
 
+    async def _configure(self, peer: _Peer, session_id: str, state: dict[str, Any]) -> None:
+        """Switches to `mode` and `model` when the agent offers them; an agent without modes keeps its own."""
+        modes = state.get("modes") or {}
+        offered = {m.get("id") for m in modes.get("availableModes") or []}
+        if self.mode and self.mode in offered and modes.get("currentModeId") != self.mode:
+            await peer.call("session/set_mode", {"sessionId": session_id, "modeId": self.mode})
+        for option in state.get("configOptions") or []:
+            values = {o.get("value") for o in option.get("options") or []}
+            if self.model and option.get("id") == "model" and self.model in values:
+                await peer.call(
+                    "session/set_config_option",
+                    {"sessionId": session_id, "configId": "model", "value": self.model},
+                )
+
     async def _converse(
         self, peer: _Peer, prompt: str, session_id: str | None, chunks: list[str]
     ) -> RunResult:
@@ -214,13 +232,16 @@ class Acp:
             raise RuntimeError("initialize: no answer")
         where = {"cwd": str(self.workdir.resolve()), "mcpServers": []}
         loads = bool((hello.get("agentCapabilities") or {}).get("loadSession"))
+        state: Any = None
         if session_id and loads:
             try:
-                await peer.call("session/load", {"sessionId": session_id, **where})
+                state = await peer.call("session/load", {"sessionId": session_id, **where})
             except RuntimeError:
                 session_id = None  # gone on the agent's side: start over
         if not (session_id and loads):
-            session_id = str((await peer.call("session/new", where))["sessionId"])
+            state = await peer.call("session/new", where)
+            session_id = str(state["sessionId"])
+        await self._configure(peer, session_id, state if isinstance(state, dict) else {})
 
         def collect(update: dict[str, Any]) -> None:
             content = update.get("content") or {}

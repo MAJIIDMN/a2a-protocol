@@ -134,7 +134,8 @@ def build_runner(spec: dict[str, Any], workdir: Path) -> Runner:
         if not command:
             raise ValueError("runner type acp needs `command`, such as [opencode, acp]")
         tools = [str(t) for t in spec["tools"]] if spec.get("tools") else list(DEFAULT_ACP)
-        return Acp(command=[str(a) for a in command], tools=tools, **common)
+        mode = spec.get("mode", "default")
+        return Acp(command=[str(a) for a in command], tools=tools, mode=mode and str(mode), **common)
     if kind == "command":
         preset = PRESETS.get(str(spec.get("preset", "")), {})
         if spec.get("preset") and not preset:

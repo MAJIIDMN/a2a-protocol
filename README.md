@@ -231,9 +231,10 @@ approvals:                  # actions that wait for a human, and the tools they 
 An `acp` runner is the ACP client: the agent's permission prompts come to the worker. Actions in
 `tools` are allowed, actions in `approvals` wait on the hub for you (your phone gets the request,
 and the agent waits up to 10 minutes), and the rest are refused. It limits only what the agent
-asks about, so run the agent in its normal permission mode, not one that never asks. The ACP
-runner has been tried against the fake agent in the tests; real agents only through
-`initialize` and `session/new`.
+asks about: the runner switches the session to the agent's `default` mode when it offers one
+(`mode:` picks another, `model:` picks a model such as `haiku`). Tried with Claude Code through
+`claude-agent-acp` (npm `@agentclientprotocol/claude-agent-acp`) on a subscription: reads and
+`git status` ran, a file write the policy did not list was refused.
 
 A `command` runner may auto-run only when the policy also sets `unrestricted: true`, because the
 worker cannot stop the agent from using any tool. Its `command:` takes `{prompt}`, `{model}` and

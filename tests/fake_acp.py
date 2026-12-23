@@ -6,6 +6,11 @@ import json
 import sys
 
 sessions: set[str] = set()
+mode = "auto"
+MODES = {
+    "currentModeId": "auto",
+    "availableModes": [{"id": "default", "name": "Manual"}, {"id": "auto", "name": "Auto"}],
+}
 pending: dict[int, str] = {}
 
 
@@ -68,9 +73,12 @@ while True:
     elif method == "session/new":
         sid = f"s{len(sessions) + 1}"
         sessions.add(sid)
-        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": sid}})
+        send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": sid, "modes": MODES}})
     elif method == "session/load":
         say(params["sessionId"], "old history that must not show up")
+        send({"jsonrpc": "2.0", "id": mid, "result": {"modes": MODES}})
+    elif method == "session/set_mode":
+        mode = params["modeId"]
         send({"jsonrpc": "2.0", "id": mid, "result": {}})
     elif method == "session/prompt":
         sid = params["sessionId"]
@@ -90,5 +98,5 @@ while True:
             say(sid, f" [{ask(sid, 'execute', {'command': text[5:]})}]")
         elif text.startswith("read: "):
             say(sid, f" [{ask(sid, 'read', {'path': text[6:]})}]")
-        say(sid, f" (session={sid})")
+        say(sid, f" (session={sid}, mode={mode})")
         send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})

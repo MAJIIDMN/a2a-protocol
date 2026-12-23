@@ -56,7 +56,7 @@ async def test_acp_runner_answers_and_resumes_its_session_without_replayed_histo
 ) -> None:
     answers = await run_task(env, tmp_path, ["hello", "again"], acp(tmp_path))
 
-    assert answers == ["done: hello (session=s1)", "done: again (session=s1)"]
+    assert answers == ["done: hello (session=s1, mode=default)", "done: again (session=s1, mode=default)"]
 
 
 async def test_listed_tools_pass_and_unlisted_ones_are_refused(env: Env, tmp_path: Path) -> None:
