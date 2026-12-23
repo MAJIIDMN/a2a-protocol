@@ -3,3 +3,5 @@ d3f144c8c59a68ea2e23bdb5602816c0cb1b8605:src/a2a_protocol/auth/keys.py:generic-a
 2670cabce04777443dbe3126e64b7c21f0cb6f0e:.gitleaksignore:generic-api-key:1
 3834b3e32b9b4660f526ec497acc5fe72d7c5ecd:tests/client/test_permission.py:curl-auth-header:32
 3834b3e32b9b4660f526ec497acc5fe72d7c5ecd:tests/client/test_permission.py:generic-api-key:32
+# Fake key in a masking test, built from pieces since the next commit.
+54cac1199d76cafe566afc9db4b7ef8adf0a3ac7:tests/client/test_permission.py:private-key:113
