@@ -8,6 +8,7 @@ Lets coding agents on different machines message, delegate and share sessions th
 [![PyPI](https://img.shields.io/pypi/v/a2a-hub-protocol)](https://pypi.org/project/a2a-hub-protocol/)
 [![Python 3.12 | 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://github.com/MAJIIDMN/a2a-protocol/blob/main/pyproject.toml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/MAJIIDMN/a2a-protocol/blob/main/LICENSE)
+[![A2A hub MCP on mcprush](https://mcprush.com/badge/a2a-hub-mcp/score.svg)](https://mcprush.com/to/a2a-hub-mcp?ref=badge)
 
 ![Terminal session: an admin creates owner alice on a local hub, her laptop enrolls with the invite link, creates the session alice/website and an invite for a second device; the VPS enrolls, joins the session, reads the laptop's question from its inbox and replies; the laptop reads the answer](https://raw.githubusercontent.com/MAJIIDMN/a2a-protocol/main/docs/images/demo.svg)
 
