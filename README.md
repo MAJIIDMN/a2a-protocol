@@ -21,12 +21,13 @@ device runs on its own machine in practice; here both run in one terminal.</sub>
 [Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.7.0 adds away mode: run `a2a away on` and the permission prompts of Claude Code,
-> Codex, Qwen Code, OpenCode, Antigravity and Hermes go to your phone instead of a window nobody
-> watches. 0.6.0 let a phone approve requests through an invite link and Web Push. 0.6.1 added Tab
-> completion (`a2a completion bash`) and moved the license to Apache-2.0. 0.5 added daily
-> budgets, scheduled tasks, archived sessions and a Docker image of the hub. The package is
-> `a2a-hub-protocol` on PyPI; the module is `a2a_protocol`, the commands `a2a` and `a2a-hub`.
+> Version 0.8.0 turns the phone into a remote: send tasks to a device from `/app`, get a
+> notification when they finish or need an answer, approve from the notification itself, and run
+> any ACP agent as a worker. 0.7.0 added away mode: `a2a away on` sends the permission prompts of
+> Claude Code, Codex, Qwen Code, OpenCode, Antigravity and Hermes to your phone. 0.6 added the
+> phone approval app with Web Push, Tab completion and the Apache-2.0 license; 0.5 daily budgets,
+> scheduled tasks, archived sessions and a Docker image. The package is `a2a-hub-protocol` on
+> PyPI; the module is `a2a_protocol`, the commands `a2a` and `a2a-hub`.
 > Expect breaking changes before 1.0.
 
 There is no default hub. A client talks only to the hub named in the invite it was given, and a
@@ -96,14 +97,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block (with the `a2a_ask_approval` rule) there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.7.0 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.8.0 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.7.0
+a2a 0.8.0
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -212,7 +213,7 @@ workdir: ~/work/website
 mode: auto_run              # inbox: only report presence, run nothing
 sessions: [alice/website]
 runner:
-  type: claude              # claude, opencode or command
+  type: claude              # claude, opencode, acp or command
   model: haiku
   timeout_seconds: 900
   tools: [Read, Grep, Glob, "Bash(git status:*)"]
@@ -224,7 +225,15 @@ approvals:                  # actions that wait for a human, and the tools they 
 | --- | --- | --- | --- | --- |
 | `claude` | `claude -p` | Claude Code tool rules, as above | yes | yes |
 | `opencode` | `opencode run --standalone` | OpenCode permission rules, such as `{read: allow, bash: {"git status*": allow}}`; everything else is denied | yes | yes |
+| `acp` | any [Agent Client Protocol](https://agentclientprotocol.com) agent from `command:`, such as `[opencode, acp]` or `[gemini, --experimental-acp]` | actions such as `file.read`, `bash.ls`, `git.*`; every other permission prompt is refused | yes, when the agent can load sessions | yes, through the agent's permission prompts |
 | `command` | any CLI from `command:` or a `preset:` (`codex`, `gemini`, `aider`, `goose`) | not used | no: each task starts fresh with the session's latest snapshot | no |
+
+An `acp` runner is the ACP client: the agent's permission prompts come to the worker. Actions in
+`tools` are allowed, actions in `approvals` wait on the hub for you (your phone gets the request,
+and the agent waits up to 10 minutes), and the rest are refused. It limits only what the agent
+asks about, so run the agent in its normal permission mode, not one that never asks. The ACP
+runner has been tried against the fake agent in the tests; real agents only through
+`initialize` and `session/new`.
 
 A `command` runner may auto-run only when the policy also sets `unrestricted: true`, because the
 worker cannot stop the agent from using any tool. Its `command:` takes `{prompt}`, `{model}` and
@@ -271,7 +280,14 @@ and action for 12 hours), **Always** (a grant until `a2a grant revoke`) or **Den
 optional note. The
 notification travels through the browser's own push service, encrypted for the phone, so no
 third-party account is involved. The phone is an ordinary device: `a2a device list` shows it and
-`a2a device disable alice.phone` cuts it off. The [push extension](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/push.md)
+`a2a device disable alice.phone` cuts it off. On Android and desktop browsers the notification
+itself has **Approve once** and **Deny** buttons.
+
+The phone can also send work. Paste a join link from `a2a session code NAME` under **Join a
+session**, pick a device in that session, and send a task; the page shows its state and answer,
+lets you answer a task that waits for input or cancel one that runs, and the browser gets a
+notification when the task ends or needs you. **I'm away** on the same page switches away mode.
+The [push extension](https://github.com/MAJIIDMN/a2a-protocol/blob/main/spec/extensions/push.md)
 has the details.
 
 ### Away mode
@@ -413,9 +429,10 @@ security model.
 - [x] Tab completion for bash, zsh and fish; Apache-2.0 license, v0.6.1
 - [x] M29: worker approvals survive a restart, push sends logged, v0.6.3
 - [x] M30-M32: away mode, permission hooks for six agents, `a2a_ask_approval`, v0.7.0
+- [x] M33-M34: tasks, task notifications, notification buttons and away mode on the phone; ACP worker runner, v0.8.0
 
-Next (0.8): send and follow tasks from the phone, notifications for finished tasks, and an ACP
-client as a worker runner.
+Next: idle-based away, more agents on request (Copilot CLI, Cursor, Gemini CLI, Goose), and
+trying the Codex, Qwen Code and Hermes hooks with the real agents.
 
 <details>
 <summary>How 0.1.0 measures against its targets</summary>

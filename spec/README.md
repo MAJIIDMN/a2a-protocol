@@ -1,9 +1,10 @@
 # a2a-protocol extension specifications
 
-Status: **draft for v0.7.0**. v0.1.x implements the v1 documents approved on 2026-12-20; v0.2
+Status: **draft for v0.8.0**. v0.1.x implements the v1 documents approved on 2026-12-20; v0.2
 replaced per-project agents with owners, devices and sessions; v0.5 adds `budget` and `schedule`
 and lets an owner archive a session; v0.6 adds `push` and an approval app for phones; v0.7 adds
-approval requests without a task, grant answers and the owner's away switch to `approval`.
+approval requests without a task, grant answers and the owner's away switch to `approval`; v0.8
+adds task notes to `push`.
 
 These documents define the extensions that `a2a-protocol` adds to
 [A2A v1.0.1](https://a2a-protocol.org/latest/specification/). The core protocol is not changed:
