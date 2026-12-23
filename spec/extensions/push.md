@@ -2,7 +2,7 @@
 
 - **URI:** `https://github.com/MAJIIDMN/a2a-protocol/ext/push/v1`
 - **Kind:** method
-- **Status:** draft for v0.6.0
+- **Status:** draft for v0.8.0 (task notes and notification buttons added in v0.8)
 
 ## Purpose
 
@@ -38,6 +38,9 @@ browser's own push service carries the message.
   is never told about its own request.
 - The note is encrypted for the browser (`aes128gcm`), so the push service cannot read it. The hub
   signs each request with its VAPID key; the token's `sub` is the hub URL.
+- When the device a task was sent to reports it completed, failed, rejected, or waiting for input
+  (without an `approval` pause, which has its own note), the hub sends a task note to the
+  subscriptions of the device that sent the task, and to no other device.
 - A push service answer of 404 or 410 removes the subscription. Other failures are logged and do
   not affect the approval request.
 
@@ -54,6 +57,21 @@ The decrypted payload, as the service worker receives it:
   "url": "/app"
 }
 ```
+
+A task note:
+
+```json
+{
+  "type": "task",
+  "taskId": "8c1f...",
+  "title": "vps-claude finished",
+  "body": "All 12 tests pass.",
+  "url": "/app#task=8c1f..."
+}
+```
+
+`title` names the device's label and what happened (`finished`, `failed`, `refused the task`,
+`needs an answer`); `body` is the status message text, cut to 200 characters.
 
 ## Methods
 
@@ -85,6 +103,14 @@ can enroll that browser:
   device does.
 - It lists pending requests with `approval/List`, decides them with `approval/Decide`, and
   subscribes with `push/Subscribe`. Its service worker shows the note and opens `/app` on a tap.
+  Where the browser supports notification buttons (Android, desktop), an approval note offers
+  **Approve once** and **Deny**; the service worker signs in with the same key and calls
+  `approval/Decide` without opening the page.
+- It reads and switches the owner's away mode (`approval/Away`, `approval/SetAway`).
+- It sends tasks with `SendMessage` to a device in a session the browser has joined
+  (`session/Join` with a join link), and follows them with `GetTask`, answering one that waits
+  for input and cancelling one that runs. The hub keeps no list of tasks per sender, so the
+  browser keeps its last 20 task IDs.
 - Its pages carry a content security policy that allows scripts from the hub only.
 
 Safari on iPhone and iPad delivers Web Push only to a page added to the Home Screen (iOS 16.4 or
