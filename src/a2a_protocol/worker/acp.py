@@ -22,7 +22,7 @@ import anyio
 from anyio.abc import Process
 from anyio.streams.buffered import BufferedByteReceiveStream
 
-from a2a_protocol.cli.permission import action_for, mask
+from a2a_protocol.cli.permission import action_for, command_of, mask, shorten
 from a2a_protocol.worker.process import RunResult, _kill
 
 PROTOCOL_VERSION = 1
@@ -43,8 +43,7 @@ Ask = Callable[[str, str, dict[str, Any]], Awaitable[bool]]
 
 
 def _command_text(raw: Any) -> str:
-    command = raw.get("command", "") if isinstance(raw, dict) else ""
-    return " ".join(str(w) for w in command) if isinstance(command, list) else str(command)
+    return command_of(raw) if isinstance(raw, dict) else ""
 
 
 def action_of(tool_call: dict[str, Any]) -> str:
@@ -61,7 +60,7 @@ def summary_of(tool_call: dict[str, Any]) -> str:
     command = _command_text(tool_call.get("rawInput"))
     paths = [str(p.get("path")) for p in tool_call.get("locations") or [] if isinstance(p, dict)]
     text = command or " ".join([str(tool_call.get("title") or ""), *paths]).strip()
-    return mask(text)[:500]
+    return shorten(mask(text))
 
 
 def _matches(action: str, patterns: list[str]) -> bool:

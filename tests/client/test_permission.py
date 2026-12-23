@@ -43,6 +43,16 @@ def test_action_names() -> None:
         "ls # it's\nrm -rf '~'",  # the quote is inside a comment
         "ls 'unterminated",
         "LD_PRELOAD=/tmp/x.so ls",
+        "PATH+=:/tmp/evil ls",
+        "$CMD ls",
+        "bash -c 'rm -rf x'",
+        "/opt/homebrew/bin/bash -c ls",
+        "sudo rm -rf x",
+        "env rm -rf x",
+        "! rm -rf x",
+        "find . -exec rm {} +",
+        "find . -delete",
+        "/opt/" + "x" * 200 + "/ls",  # longer than the 200 characters the hub takes
     ],
 )
 def test_a_command_that_can_run_another_never_takes_the_first_ones_action(command: str) -> None:
@@ -61,9 +71,13 @@ def test_a_command_that_can_run_another_never_takes_the_first_ones_action(comman
         ('echo "$HOME" $USER a#b \\; "it\'s"', "bash.echo"),
         ("/tmp/evil/ls", "bash./tmp/evil/ls"),
         ("./git status", "bash../git"),
+        ("find . -name '*.py'", "bash.find"),
+        (["grep", "a|b", "f"], "bash.grep"),
     ],
 )
-def test_quoted_operators_stay_simple_and_only_system_paths_are_dropped(command: str, action: str) -> None:
+def test_quoted_operators_stay_simple_and_only_system_paths_are_dropped(
+    command: str | list[str], action: str
+) -> None:
     assert action_for("Bash", {"command": command}) == action
 
 
@@ -80,7 +94,42 @@ def test_secrets_are_masked_before_they_leave() -> None:
     assert "abcdefgh12345" not in text and "sk-live" not in text and "ghp_" not in text
     assert "API_KEY=***" in text
     assert summary_for("Write", {"file_path": ".env", "content": "TOKEN=x"}) == "Write .env"
-    assert len(summary_for("Bash", {"command": "echo " + "x" * 900})) == 500
+    assert len(summary_for("Bash", {"command": "echo " + "x" * 900})) <= 500
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'TOKEN="$(EVIL)" ls',
+        "TOKEN=$(EVIL) ls",
+        "TOKEN=`EVIL` ls",
+        'TOKEN="a${X:-`EVIL`}" ls',
+        "TOKEN=x;EVIL",
+        "TOKEN=x&&EVIL",
+        'echo "my token=" ; EVIL "x"',
+        "TOKEN= EVIL",
+        "export TOKEN=\nEVIL",
+        "curl -H Authorization:Bearer abcdefgh;EVIL",
+        'echo "-----BEGIN PRIVATE KEY-----" && EVIL',
+        "echo " + "x" * 900 + " && EVIL",
+    ],
+)
+def test_masking_and_shortening_never_hide_a_command_from_the_owner(command: str) -> None:
+    assert "EVIL" in summary_for("Bash", {"command": command})
+
+
+def test_a_long_summary_says_how_much_it_hides() -> None:
+    text = summary_for("Bash", {"command": "echo " + "x" * 900 + " end"})
+
+    assert text.startswith("echo x") and text.endswith("x end")
+    assert "characters hidden" in text and len(text) <= 500
+
+
+def test_a_private_key_is_masked() -> None:
+    body = "MIIEvQ" + "Ab1/" * 14 + "xy"
+    text = mask(f"echo '-----BEGIN PRIVATE KEY-----\n{body}\n{body}\n-----END PRIVATE KEY-----' > k.pem")
+
+    assert "MIIEvQ" not in text and "> k.pem" in text
 
 
 def test_answers_in_each_agents_format() -> None:

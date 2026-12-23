@@ -232,10 +232,10 @@ approvals:                  # actions that wait for a human, and the tools they 
 An `acp` runner is the ACP client: the agent's permission prompts come to the worker. Actions in
 `tools` are allowed, actions in `approvals` wait on the hub for you (your phone gets the request,
 and the agent waits up to 10 minutes), and the rest are refused. A shell command that can run
-another one (`ls && make`, a pipe, `$(...)`, a redirect, `VAR=x ls`) is never `bash.ls`: its action
-is `shell.compound.HASH`, so list `shell.compound.*` in `approvals` to be asked about those. It limits only what the agent
-asks about: the runner switches the session to the agent's `default` mode when it offers one
-(`mode:` picks another, `model:` picks a model such as `haiku`). Tried with Claude Code through
+another one (`ls && make`, a pipe, `$(...)`, a redirect, `VAR=x ls`, `bash -c ...`, `sudo ...`) gets
+the action `shell.compound.HASH`, so list `shell.compound.*` in `approvals` to be asked about those.
+It limits only what the agent asks about: the runner switches the session to the agent's `default`
+mode when it offers one (`mode:` picks another, `model:` picks a model such as `haiku`). Tried with Claude Code through
 `claude-agent-acp` (npm `@agentclientprotocol/claude-agent-acp`) on a subscription: reads and
 `git status` ran, a file write the policy did not list was refused.
 
@@ -473,7 +473,7 @@ uv run --no-sync pytest
 ........................................................................ [ 61%]
 ...............................s.s............s..s..s..s..s..s..s..s.... [ 92%]
 .................                                                        [100%]
-296 passed, 10 skipped in 49.43s
+323 passed, 10 skipped in 49.43s
 ```
 
 The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.env.example`) to

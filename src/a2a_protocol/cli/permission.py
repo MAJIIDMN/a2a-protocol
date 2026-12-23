@@ -34,20 +34,34 @@ WRITE_TOOLS = {
     "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "patch",
 }  # fmt: skip
 SECRETS = [
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
     re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|sk-[\w-]{16,}|xox[abprs]-[\w-]{10,})"),
     re.compile(r"\b(AKIA[0-9A-Z]{16}|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,})"),
-    re.compile(r"(?i)\b(bearer|basic)\s+[\w.~+/=-]{8,}"),
+    re.compile(r"(?i)\b(bearer|basic)[ \t]+[\w.~+/=-]{8,}"),
 ]
+KEY_LINE = re.compile(r"[A-Za-z0-9+/=]{40,}")
 ASSIGNED = re.compile(
-    r"(?i)\b([\w-]*(key|token|secret|passw(or)?d|pwd|credential)[\w-]*)(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|\S+)"
+    r"""(?i)\b([\w-]*(?:key|token|secret|passw(?:or)?d|pwd|credential)[\w-]*"""
+    r"""(?:[ \t]+=[ \t]*|=|[ \t]*:[ \t]*))"""
+    r"""("[^"]*"|'[^']*'|[^\s;&|<>()`]+)"""
 )
+# A value that can run something is code the owner must see, not a secret to hide.
+RUNS_CODE = re.compile(r"\$[({]|`|\A(?=.*[;&|<>\n])(?=.*[\s$])", re.S)
 # One plain command: no operator, substitution, redirect, comment or newline outside quotes.
 SIMPLE_COMMAND = re.compile(
     r"""(?:[^'"\\`$;&|<>()#\r\n]|\\[^\r\n]|'[^']*'|"(?:[^"\\`$]|\\.|\$(?![({]))*"|\$(?![({'"])|(?<=\S)\#)*+""",
     re.S,
 )
 SYSTEM_PATH = re.compile(r"^/(usr/(local/)?)?s?bin/(?=[^/]+$)")
+# Programs whose arguments are another command, so their name says nothing about what runs.
+LAUNCHERS = {
+    "sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd", "busybox",
+    "eval", "exec", "command", "builtin", "coproc", "trap", "time", "!", "source", ".",
+    "env", "sudo", "doas", "su", "xargs", "parallel", "timeout", "nohup", "nice", "ionice",
+    "setsid", "stdbuf", "flock", "watch", "script", "strace", "chroot", "ssh",
+}  # fmt: skip
+FIND_ACTIONS = {"-exec", "-execdir", "-ok", "-okdir", "-delete"}
+MAX_ACTION = 200  # the hub refuses longer names
+MAX_SUMMARY = 500
 POLL_SECONDS = 2.0
 
 Verdict = tuple[str, str] | None
@@ -56,9 +70,18 @@ Verdict = tuple[str, str] | None
 
 def mask(text: str) -> str:
     """Hides values that look like secrets, so they never leave the machine."""
+    if "PRIVATE KEY-----" in text:
+        text = KEY_LINE.sub("***", text)
     for pattern in SECRETS:
         text = pattern.sub("***", text)
-    return ASSIGNED.sub(lambda m: f"{m.group(1)}{m.group(4)}***", text)
+    return ASSIGNED.sub(lambda m: m[0] if RUNS_CODE.search(m[2]) else f"{m[1]}***", text)
+
+
+def shorten(text: str) -> str:
+    """Keeps both ends of a long text and says how much is hidden, so no command ends unseen."""
+    if len(text) <= MAX_SUMMARY:
+        return text
+    return f"{text[:300]} … {len(text) - 450} characters hidden … {text[-150:]}"
 
 
 def tool_call(agent: str, event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -75,7 +98,7 @@ def tool_call(agent: str, event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 
 def command_of(tool_input: dict[str, Any]) -> str:
     command = tool_input.get("command") or tool_input.get("CommandLine") or tool_input.get("cmd") or ""
-    return " ".join(map(str, command)) if isinstance(command, list) else str(command)
+    return shlex.join(map(str, command)) if isinstance(command, list) else str(command)
 
 
 def action_for(tool: str, tool_input: dict[str, Any]) -> str:
@@ -86,13 +109,21 @@ def action_for(tool: str, tool_input: dict[str, Any]) -> str:
         if not command:
             return "bash"
         words = shlex.split(command) if SIMPLE_COMMAND.fullmatch(command) else []
-        if not words or re.match(r"\w+=", words[0]):
+        first = SYSTEM_PATH.sub("", words[0]) if words else ""
+        action = f"bash.{first}"
+        if first == "git" and len(words) > 1 and not words[1].startswith("-"):
+            action = f"git.{words[1]}"
+        if (
+            not first
+            or "=" in first  # VAR=value or VAR+=value before the program
+            or "$" in first
+            or first.rsplit("/", 1)[-1] in LAUNCHERS
+            or (first == "find" and FIND_ACTIONS.intersection(words))
+            or len(action) > MAX_ACTION
+        ):
             # It can run more than its first word says, so a grant covers this exact text only.
             return f"shell.compound.{hashlib.sha256(command.encode(errors='surrogatepass')).hexdigest()[:16]}"
-        first = SYSTEM_PATH.sub("", words[0])
-        if first == "git" and len(words) > 1 and not words[1].startswith("-"):
-            return f"git.{words[1]}"
-        return f"bash.{first}"
+        return action
     if name in WRITE_TOOLS:
         return "file.write"
     if name == "call_mcp_tool":  # Antigravity's lazy MCP calls
@@ -118,7 +149,7 @@ def summary_for(tool: str, tool_input: dict[str, Any]) -> str:
         text = f"{tool} {path}".strip() if path else f"{tool} {json.dumps(tool_input)[:300]}"
     else:
         text = f"{tool} {json.dumps(tool_input, ensure_ascii=False)}"
-    return mask(text)[:500]
+    return shorten(mask(text))
 
 
 async def ask_phone(

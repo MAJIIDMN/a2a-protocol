@@ -12,7 +12,7 @@ import anyio
 from mcp.server.mcpserver import MCPServer
 
 from a2a_protocol.cli import ack_client
-from a2a_protocol.cli.permission import ask_phone, mask
+from a2a_protocol.cli.permission import ask_phone, mask, shorten
 from a2a_protocol.client import ClientConfig, HubClient
 
 OWNER_ONLY = " Call this only when the user asks for it."
@@ -278,7 +278,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             return {"state": "not_away", "message": "The owner is at the machine: ask them in this chat."}
         wait = max(10, min(int(wait_seconds), 600))
         request = await ask_phone(
-            client(), action, mask(summary)[:500], {"tool": "a2a_ask_approval", "agent": "mcp"}, wait
+            client(), action, shorten(mask(summary)), {"tool": "a2a_ask_approval", "agent": "mcp"}, wait
         )
         if request is None:
             return {"state": "not_away", "message": "The owner is back: ask them in this chat."}

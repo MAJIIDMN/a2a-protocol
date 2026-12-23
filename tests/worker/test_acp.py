@@ -20,11 +20,19 @@ def acp(tmp_path: Path, tools: tuple[str, ...] = ("file.read", "bash.ls")) -> Ac
     return Acp(command=[FAKE_ACP], workdir=tmp_path, tools=list(tools), timeout_seconds=10)
 
 
-async def run_task(env: Env, tmp_path: Path, texts: list[str], runner: Acp, decision: str = "") -> list[str]:
+async def run_task(
+    env: Env,
+    tmp_path: Path,
+    texts: list[str],
+    runner: Acp,
+    decision: str = "",
+    approvals: tuple[str, ...] = (),
+) -> list[str]:
     """Sends each text as a task in one session; `decision` answers any approval the owner sees."""
     sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
     owner = await env.agent("laptop.owner", scopes={"tasks:read", "tasks:send"})
     worker = await make_worker(env, me, tmp_path, runner)
+    runner.approvals += approvals
     client = HubClient("https://hub.test", sender.key, env.http)
     session = await env.session(sender, "vps.w")
     answers = []
@@ -84,9 +92,21 @@ async def test_an_approval_action_waits_for_the_owner(
     assert answers[0].startswith(f"done: run: git push origin main [{picked}]")
 
 
+async def test_a_chained_command_waits_for_the_owner_when_the_policy_says_so(
+    env: Env, tmp_path: Path
+) -> None:
+    answers = await run_task(
+        env, tmp_path, ["run: ls && make"], acp(tmp_path), "approve", ("shell.compound.*",)
+    )
+
+    assert answers[0].startswith("done: run: ls && make [yes]")
+
+
 def test_tool_calls_map_to_the_actions_grants_use() -> None:
     assert action_of({"kind": "execute", "rawInput": {"command": "git push origin main"}}) == "git.push"
     assert action_of({"kind": "execute", "rawInput": {"command": ["npm", "test"]}}) == "bash.npm"
+    wrapped = {"kind": "execute", "rawInput": {"command": ["bash", "-lc", "ls"]}}
+    assert action_of(wrapped).startswith("shell.compound.")
     assert action_of({"kind": "edit", "title": "Edit a.py"}) == "file.write"
     assert action_of({"kind": "read"}) == "file.read"
     assert action_of({"kind": "fetch"}) == "web.fetch"
