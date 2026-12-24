@@ -67,7 +67,9 @@ admits nobody without a code, and only its admin creates owners.
   pinned to one minor version (`>=1.4.1,<1.5`) so an upstream change is a deliberate upgrade.
 - **Identity is a key pair.** A device proves who it is with a signed client assertion
   (RFC 7523) whose key ID is the device ID. No shared secrets travel over the network, and an
-  enrollment code is used once and stored only as a hash.
+  enrollment code is used once and stored only as a hash. A code a device issues works only after
+  another device of the owner approves it, because an agent holds its device's key and could
+  otherwise add a device of its own to approve its own requests.
 - **Short-lived access tokens with silent renewal.** Tokens live 15 minutes and the client renews
   them 60 seconds before expiry. Long sessions keep working; a leaked token is useful for a short
   time; revoking a key takes effect on the next request.
