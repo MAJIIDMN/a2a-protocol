@@ -53,6 +53,12 @@ async def test_a_schedule_sends_its_task_each_interval_until_deleted(env: Env) -
         await env.call(
             laptop, "schedule/Create", {"session": session, "to": "vps", "text": "x", "intervalSeconds": 5}
         )
+    with pytest.raises(RpcError) as no_zone:  # which zone 09:00 means is the caller's to say
+        await env.call(
+            laptop,
+            "schedule/Create",
+            {"session": session, "to": "vps", "text": "x", "at": "2030-01-01T09:00"},
+        )
 
     created = await env.call(
         laptop,
@@ -67,7 +73,7 @@ async def test_a_schedule_sends_its_task_each_interval_until_deleted(env: Env) -
     deleted = await env.call(vps, "schedule/Delete", {"scheduleId": created["scheduleId"]})
     after = await env.hub.schedules.fire_due(now=start + 10 * 3600)
 
-    assert too_often.value.code == 4322
+    assert too_often.value.code == no_zone.value.code == 4322
     assert early == 0 and late == 1 and after == 0
     assert [i["message"]["parts"][0]["text"] for i in items] == ["check new jobs"]
     assert items[0]["message"]["metadata"]["schedule"]["scheduleId"] == created["scheduleId"]

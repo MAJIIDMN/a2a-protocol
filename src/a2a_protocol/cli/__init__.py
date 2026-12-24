@@ -458,7 +458,10 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("to", help="device ID or name in the session")
     s.add_argument("text", help="the task the hub sends each time")
     s.add_argument("--every", type=seconds, help="interval: 3600, 30m, 6h, 1d (at least 5m)")
-    s.add_argument("--at", help="first run, RFC 3339 (default: one interval from now)")
+    s.add_argument(
+        "--at",
+        help="first run, RFC 3339 with a zone, e.g. 2027-01-05T09:00+07:00 (default: one interval from now)",
+    )
     s.add_argument("--session", help="name or ID (default: this folder's session)")
     s.set_defaults(
         run=rpc("schedule/Create", to="to", text="text", intervalSeconds="every", at="at", session="session")

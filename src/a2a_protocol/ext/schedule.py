@@ -88,9 +88,12 @@ class Schedules:
         now = time.time()
         if params.get("at"):
             try:
-                first = datetime.fromisoformat(str(params["at"]).replace("Z", "+00:00")).timestamp()
+                at = datetime.fromisoformat(str(params["at"]).replace("Z", "+00:00"))
             except ValueError as e:
                 raise ExtError(4322, 400, "at must be an RFC 3339 time") from e
+            if at.tzinfo is None:  # the hub's clock zone would decide the hour otherwise
+                raise ExtError(4322, 400, "at needs a zone offset, for example Z or +07:00")
+            first = at.timestamp()
         elif interval is not None:
             first = now + interval
         else:
