@@ -77,7 +77,8 @@ is not an owner and holds no device.
 A device joins the hub with an **enrollment code**:
 
 - Issued by the hub admin (first device of an owner) or by any enrolled device of the same owner
-  (`device/IssueEnrollmentCode`).
+  (`device/IssueEnrollmentCode`). A code a device issued works only after another device of the
+  owner approves its `device.add` request.
 - One use. Expires 24 hours after it is issued.
 - At least 128 bits from a random source. The hub stores only its SHA-256 hash and compares in
   constant time.
@@ -116,6 +117,7 @@ The hub refuses, with `400` and `{"error": "<code>"}`:
 | Error | When |
 |---|---|
 | `invalid_code` | Unknown, used or expired code (one error for all three) |
+| `code_not_approved` | A device issued the code and no other device has approved it (yet) |
 | `invalid_key` | Not an Ed25519 or P-256 public key, or the JWK has a private part (`d`) |
 | `invalid_label` | Label breaks the name rule |
 | `name_taken` | The owner already has a device with this label |

@@ -109,6 +109,8 @@ Opens a stream of inbox items for the caller. HTTP: `GET /ext/inbox/subscribe` w
 - Request: `{ "limit": 1..100 (default 20), "waitSeconds": 0..25 (default 0), "sessions": ["string"]? }`
 - Response: `{ "items": [InboxItem] }`. `waitSeconds > 0` long-polls. Claimed items are not
   returned.
+- A poll only looks: it does not count as a delivery attempt, so `deliveryAttempt` in a poll
+  answer is the number of stream deliveries so far, and polling never parks an item.
 
 ### `inbox/Ack`
 
@@ -183,8 +185,9 @@ Pending item counts per session, for start-up hooks.
 - Only the hosted device can read its inbox. The hub never delivers an item to a different `sub`.
 - Messages are size-limited by the hub (default 1 MB); large content goes through
   artifact-store.
-- After `maxDeliveryAttempts` without ack, the item is parked and the task is marked
-  `TASK_STATE_FAILED` with `metadata["inbox"] = {"reason": "undeliverable"}`.
+- After `maxDeliveryAttempts` stream deliveries (`inbox/Subscribe`) without ack, the item is
+  parked and the task is marked `TASK_STATE_FAILED` with
+  `metadata["inbox"] = {"reason": "undeliverable"}`.
 
 ## Example
 

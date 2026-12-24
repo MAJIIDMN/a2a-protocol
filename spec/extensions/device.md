@@ -46,9 +46,15 @@ All methods act on devices of the caller's own owner. A device of another owner 
 ### `device/IssueEnrollmentCode`
 
 - Request: `{}`
-- Response: `{ "code": "enr_…", "expiresAt": "RFC 3339" }`
+- Response: `{ "code": "enr_…", "expiresAt": "RFC 3339", "requestId": "apr_…", "state": "pending" }`
 - The code enrolls one new device for the caller's owner (see `POST /enroll` in
   [identity.md](../identity.md#post-enroll)). The code appears only in this response.
+- The hub raises an approval request with action `device.add` and `risk: "high"` (see
+  [approval.md](approval.md)). The code enrolls nothing until another device of the same owner
+  approves that request; before that, and after a reject or expiry, `POST /enroll` answers
+  `code_not_approved`. No grant decides `device.add`. This keeps an agent, which holds its device's
+  key, from adding a device of its own and approving its own requests with it.
+- An owner with a single device gets the next code from the hub admin (`a2a-hub owner code`).
 - Clients pass the code on as an invite link, `{hubUrl}/enroll#{code}`. The code is the URL
   fragment, so a browser that opens the link does not send it. `GET /enroll` answers with a short
   plain-text page that says how to use the link; it needs no token and reveals nothing.

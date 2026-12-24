@@ -73,6 +73,10 @@ same owner rule, grants, push notifications and timeout apply; the hub delivers 
 ends no task, because there is none. Such a request has `taskId` `""`, and `contextId` `""` when
 it names no session.
 
+The hub raises one such request itself: `device.add`, when a device calls
+`device/IssueEnrollmentCode` (see [device.md](device.md)). The code enrolls only after the request
+is approved.
+
 ## Methods
 
 ### `approval/List`
@@ -178,7 +182,7 @@ Grant {
 When a device raises a request and an active grant matches its session, device and action
 exactly, the hub decides it as approve with `decidedBy` = the grant ID and the note
 `auto-approved (grt_…)`, adds one to `uses`, sets `lastUsedAt`, and writes an audit entry. The
-working device sees the same approve message as for a human decision.
+working device sees the same approve message as for a human decision. No grant decides a `device.add` request.
 
 ### `approval/Grant`
 

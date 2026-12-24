@@ -62,10 +62,11 @@ Each run's message carries `metadata["schedule"] = { "scheduleId", "run": n }`.
 
 ### `schedule/Create`
 
-- Request: `{ "session": "ID or name", "to": "device ID or name", "text": "…", "at": "RFC 3339"?, "intervalSeconds": n? }`
+- Request: `{ "session": "ID or name", "to": "device ID or name", "text": "…", "at": "RFC 3339 with offset"?, "intervalSeconds": n? }`
 - Response: `Schedule`
 - `text` is 1 to 20000 characters. `intervalSeconds` is at least `minIntervalSeconds`. An `at`
-  in the past means the first run is due now.
+  in the past means the first run is due now. An `at` without a zone offset (`Z` or `+07:00`)
+  gives 4322.
 
 ### `schedule/List`
 
