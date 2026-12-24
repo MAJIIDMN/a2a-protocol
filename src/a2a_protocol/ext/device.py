@@ -22,7 +22,15 @@ from a2a_protocol.ext.directory import rfc3339
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.app import ENROLL_PATH
 from a2a_protocol.server.limits import RateLimitMiddleware
-from a2a_protocol.server.sql import SqlRevocationList, client_keys, clients, devices, enrollment_codes, owners
+from a2a_protocol.server.sql import (
+    SqlRevocationList,
+    client_keys,
+    clients,
+    devices,
+    enrollment_codes,
+    owner_of,
+    owners,
+)
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/device/v1"
 CODE_TTL = 86400
@@ -212,15 +220,8 @@ class Devices:
 
     # Device side.
 
-    async def owner_of(self, device_id: str) -> str | None:
-        async with self.engine.connect() as conn:
-            owner = (
-                await conn.execute(sa.select(devices.c.owner_id).where(devices.c.device_id == device_id))
-            ).scalar()
-        return str(owner) if owner is not None else None
-
     async def _mine(self, caller: Caller) -> str:
-        owner = await self.owner_of(caller.agent_id)
+        owner = await owner_of(self.engine, caller.agent_id)
         if owner is None:
             raise not_found()
         return owner

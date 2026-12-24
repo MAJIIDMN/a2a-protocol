@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import anyio
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from a2a_protocol.auth.scopes import DIRECTORY_READ
@@ -37,6 +38,13 @@ class Presence:
     async def heartbeat(self, agent_id: str, status: str = "online", **fields: Any) -> dict[str, Any]:
         if status not in STATUSES:
             raise ExtError(4180, 400, "status must be online, busy or away")
+        try:
+            await self._write(agent_id, status, fields)
+        except IntegrityError:  # another first heartbeat inserted the row meanwhile: update it
+            await self._write(agent_id, status, fields)
+        return (await self.get([agent_id]))[0]
+
+    async def _write(self, agent_id: str, status: str, fields: dict[str, Any]) -> None:
         now = time.time()
         async with self._engine.begin() as conn:
             row = (await conn.execute(presence.select().where(presence.c.agent_id == agent_id))).first()
@@ -53,7 +61,6 @@ class Presence:
                 await conn.execute(presence.insert().values(agent_id=agent_id, **values))
             else:
                 await conn.execute(presence.update().where(presence.c.agent_id == agent_id).values(**values))
-        return (await self.get([agent_id]))[0]
 
     async def touch(self, agent_id: str) -> None:
         """An open inbox stream counts as a heartbeat; keep the reported status."""

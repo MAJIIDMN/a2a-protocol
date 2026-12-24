@@ -18,7 +18,7 @@ from a2a_protocol.auth.scopes import TASKS_READ, TASKS_SEND
 from a2a_protocol.ext.directory import Directory, rfc3339
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.ext.session import Sessions
-from a2a_protocol.server.sql import budget_usage, budgets, devices, is_participant
+from a2a_protocol.server.sql import budget_usage, budgets, is_participant, owner_of
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/budget/v1"
 MAX_UNITS = 100_000
@@ -38,12 +38,6 @@ class Budgets:
         self._engine = engine
         self._directory = directory
         self._sessions = sessions
-
-    async def _owner_of(self, device_id: str) -> str | None:
-        query = sa.select(devices.c.owner_id).where(devices.c.device_id == device_id)
-        async with self._engine.connect() as conn:
-            owner = (await conn.execute(query)).scalar()
-        return str(owner) if owner is not None else None
 
     async def _target(self, caller: Caller, params: dict[str, Any]) -> tuple[str, str]:
         session_id = await self._sessions.resolve(caller, params.get("session"))
@@ -77,7 +71,7 @@ class Budgets:
             "session": session_id,
             "sessionName": names[session_id],
             "device": device_id,
-            "deviceName": await self._sessions._device_name(device_id),
+            "deviceName": (await self._directory.names([device_id]))[device_id],
             "usedToday": int(used),
             "resetsAt": _resets_at(now),
         }
@@ -93,7 +87,7 @@ class Budgets:
 
     async def _set(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         session_id, target = await self._target(caller, params)
-        if await self._owner_of(caller.agent_id) != await self._owner_of(target):
+        if await owner_of(self._engine, caller.agent_id) != await owner_of(self._engine, target):
             raise ExtError(4301, 403, "only a device of the same owner sets a device's budget")
         units = params.get("unitsPerDay")
         key = (budgets.c.session_id == session_id, budgets.c.agent_id == target)

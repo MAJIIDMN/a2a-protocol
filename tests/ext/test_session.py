@@ -230,3 +230,21 @@ async def test_items_of_an_archived_session_wait_hidden_until_it_is_restored(env
 
     assert hidden == [] and hidden_summary["sessions"] == [] and hidden_stats["pending"] == 0
     assert [i["message"]["parts"][0]["text"] for i in back if i["kind"] == "message"] == ["left over"]
+
+
+async def test_a_revoked_device_loses_its_grants_and_handoff_offers(env: Env) -> None:
+    laptop, vps = await env.agent("laptop"), await env.agent("vps")
+    session = await env.session(laptop, "vps")
+    await env.call(laptop, "approval/Grant", {"session": session, "device": "vps", "action": "git.push"})
+    await env.call(laptop, "context/Snapshot", {"contextId": session, "markdown": "notes"})
+    offer = await env.call(
+        laptop, "handoff/Offer", {"contextId": session, "to": "vps", "summary": "s", "snapshotVersion": 1}
+    )
+
+    await env.call(laptop, "session/Revoke", {"session": session, "device": "vps"})
+    grants = (await env.call(laptop, "approval/Grants"))["grants"]
+    with pytest.raises(RpcError) as accept:
+        await env.call(vps, "handoff/Respond", {"offerId": offer["offerId"], "decision": "accept"})
+
+    assert [g["state"] for g in grants] == ["revoked"]
+    assert accept.value.code == 4203

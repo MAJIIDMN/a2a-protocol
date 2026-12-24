@@ -39,7 +39,7 @@ from a2a.types import (
 )
 from a2a.utils.constants import TERMINAL_TASK_STATES
 from google.protobuf.json_format import MessageToDict, ParseDict, ParseError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute, Route
@@ -109,29 +109,41 @@ class Inbox:
         self._streams: dict[str, int] = defaultdict(int)
         self.status_observers: list[StatusObserver] = []
 
-    def _notify(self, agent_id: str) -> None:
+    def wake(self, agent_id: str) -> None:
+        """Wakes the device's waiting polls and streams."""
         self._wake.pop(agent_id, anyio.Event()).set()
 
     async def enqueue(
-        self, agent_id: str, kind: str, task_id: str, context_id: str, sender: str, payload: dict[str, Any]
+        self,
+        agent_id: str,
+        kind: str,
+        task_id: str,
+        context_id: str,
+        sender: str,
+        payload: dict[str, Any],
+        conn: AsyncConnection | None = None,
     ) -> str:
+        """Queues an item. With `conn` it joins the caller's transaction, and the caller wakes the
+        device after the commit."""
         item_id = uuid.uuid4().hex
-        async with self._engine.begin() as conn:
-            await conn.execute(
-                inbox_items.insert().values(
-                    item_id=item_id,
-                    agent_id=agent_id,
-                    kind=kind,
-                    task_id=task_id,
-                    context_id=context_id,
-                    sender=sender,
-                    payload=payload,
-                    created_at=time.time(),
-                    attempts=0,
-                    state="pending",
-                )
-            )
-        self._notify(agent_id)
+        insert = inbox_items.insert().values(
+            item_id=item_id,
+            agent_id=agent_id,
+            kind=kind,
+            task_id=task_id,
+            context_id=context_id,
+            sender=sender,
+            payload=payload,
+            created_at=time.time(),
+            attempts=0,
+            state="pending",
+        )
+        if conn is not None:
+            await conn.execute(insert)
+            return item_id
+        async with self._engine.begin() as own:
+            await own.execute(insert)
+        self.wake(agent_id)
         return item_id
 
     async def send_text(
@@ -328,10 +340,11 @@ class Inbox:
         if not 1 <= limit <= 100 or not 0 <= wait <= 25:
             raise ExtError(4103, 400, "limit or waitSeconds out of range")
         sessions = await self._sessions(caller, params)
+        woken = self._wake[caller.agent_id]  # before the first look, so an item queued meanwhile wakes it
         items = await self.deliver(caller.agent_id, limit=limit, sessions=sessions)
         if not items and wait > 0:
             with anyio.move_on_after(wait):
-                await self._wake[caller.agent_id].wait()
+                await woken.wait()
             items = await self.deliver(caller.agent_id, limit=limit, sessions=sessions)
         return {"items": [item for _, item in items]}
 

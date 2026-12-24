@@ -46,6 +46,9 @@ class Schedules:
         self._inbox = inbox
         self.min_interval = min_interval
 
+    async def _name(self, device_id: str) -> str:
+        return (await self._directory.names([device_id]))[device_id]
+
     async def _view(self, row: Any) -> dict[str, Any]:
         names = await self._sessions.names([row.session_id])
         return {
@@ -53,9 +56,9 @@ class Schedules:
             "session": row.session_id,
             "sessionName": names[row.session_id],
             "from": row.created_by,
-            "fromName": await self._sessions._device_name(row.created_by),
+            "fromName": await self._name(row.created_by),
             "to": row.to_agent,
-            "toName": await self._sessions._device_name(row.to_agent),
+            "toName": await self._name(row.to_agent),
             "text": row.text,
             "intervalSeconds": row.interval_seconds,
             "nextRunAt": rfc3339(row.next_run_at) if row.next_run_at else None,
@@ -144,7 +147,7 @@ class Schedules:
         row = await self._row(str(params.get("scheduleId", "")))
         if row is None or caller.agent_id not in (row.created_by, row.to_agent):
             raise not_found()
-        await self._stop(row.schedule_id, f"deleted by {await self._sessions._device_name(caller.agent_id)}")
+        await self._stop(row.schedule_id, f"deleted by {await self._name(caller.agent_id)}")
         return await self._view(await self._row(row.schedule_id))
 
     async def _stop(self, schedule_id: str, reason: str) -> None:

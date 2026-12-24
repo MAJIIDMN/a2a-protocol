@@ -17,6 +17,8 @@ from a2a_protocol.ext.directory import ambiguous, rfc3339
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.server.sql import (
     devices,
+    grants,
+    handoff_offers,
     inbox_items,
     is_participant,
     owners,
@@ -331,11 +333,30 @@ class Sessions:
         row = await self._row(session_id)
         if row.owner_device == caller.agent_id:
             raise ExtError(4287, 409, "the owner device must transfer the session before leaving")
-        await self._drop(session_id, caller.agent_id)
+        await self._drop(session_id, caller.agent_id, caller.agent_id)
         return {}
 
-    async def _drop(self, session_id: str, device_id: str) -> None:
+    async def _drop(self, session_id: str, device_id: str, by: str) -> None:
         async with self.engine.begin() as conn:
+            # What the device was trusted with here ends with its membership.
+            await conn.execute(
+                grants.update()
+                .where(
+                    grants.c.session_id == session_id,
+                    grants.c.agent_id == device_id,
+                    grants.c.revoked_at.is_(None),
+                )
+                .values(revoked_by=by, revoked_at=time.time())
+            )
+            await conn.execute(
+                handoff_offers.update()
+                .where(
+                    handoff_offers.c.context_id == session_id,
+                    handoff_offers.c.state == "pending",
+                    sa.or_(handoff_offers.c.to_agent == device_id, handoff_offers.c.from_agent == device_id),
+                )
+                .values(state="canceled")
+            )
             await conn.execute(
                 session_members.delete().where(
                     session_members.c.context_id == session_id, session_members.c.agent_id == device_id
@@ -412,7 +433,7 @@ class Sessions:
         device_id = await self._member(row.session_id, params.get("device"))
         if device_id == caller.agent_id:
             raise ExtError(4287, 409, "the owner device cannot revoke itself")
-        await self._drop(row.session_id, device_id)
+        await self._drop(row.session_id, device_id, caller.agent_id)
         async with self.engine.begin() as conn:
             await conn.execute(
                 session_revocations.delete().where(

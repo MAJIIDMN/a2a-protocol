@@ -15,7 +15,7 @@ from a2a_protocol.ext.inbox import Inbox
 from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
 from a2a_protocol.ext.session import Sessions
 from a2a_protocol.ext.snapshots import Snapshots
-from a2a_protocol.server.sql import devices, handoff_offers, is_participant, lead_of, sessions
+from a2a_protocol.server.sql import handoff_offers, is_participant, lead_of, owner_of, sessions
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/handoff/v1"
 
@@ -100,10 +100,8 @@ class Handoffs:
         return {"offerId": offer_id, "expiresAt": rfc3339(expires)}
 
     async def _same_owner(self, a: str, b: str) -> bool:
-        query = sa.select(devices.c.owner_id).where(devices.c.device_id.in_([a, b]))
-        async with self._engine.connect() as conn:
-            owner_ids = list((await conn.execute(query)).scalars())
-        return len(owner_ids) == 2 and owner_ids[0] == owner_ids[1]
+        owner = await owner_of(self._engine, a)
+        return owner is not None and owner == await owner_of(self._engine, b)
 
     async def _respond(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         await self.sweep()

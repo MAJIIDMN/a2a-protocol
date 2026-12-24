@@ -1,5 +1,7 @@
 """Hosted agents through the inbox: send, receive, update, cancel, redelivery."""
 
+from typing import Any
+
 import anyio
 import pytest
 
@@ -190,3 +192,24 @@ async def test_sender_can_answer_an_input_required_task(env: Env) -> None:
 
     assert "error" not in answer, answer
     assert texts == ["deploy?", "staging"]
+
+
+async def test_long_poll_wakes_up_for_an_item_queued_while_it_looked(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    alice, bob = await env.agent("vps.a"), await env.agent("laptop.b")
+    real, looks = env.hub.inbox.deliver, 0
+
+    async def deliver(*args: Any, **kwargs: Any) -> Any:
+        nonlocal looks
+        found = await real(*args, **kwargs)
+        looks += 1
+        if looks == 1:  # the item lands after the first look and before the wait starts
+            await env.send(alice, "laptop.b", "in between")
+        return found
+
+    monkeypatch.setattr(env.hub.inbox, "deliver", deliver)
+    with anyio.fail_after(2):
+        polled = await env.call(bob, "inbox/Poll", {"waitSeconds": 10})
+
+    assert [i["message"]["parts"][0]["text"] for i in polled["items"]] == ["in between"]

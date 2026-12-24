@@ -134,3 +134,83 @@ async def test_away_is_one_switch_per_owner_and_needs_a_push_device(env: Env) ->
     assert turned_on == {"away": True, "pushDevices": 1}
     assert seen_by_phone["away"] is True and seen_by_stranger["away"] is False
     assert (await env.call(laptop, "approval/Away"))["away"] is False
+
+
+async def test_always_outlasts_this_session_and_this_session_never_shortens_always(env: Env) -> None:
+    laptop, phone, session = await setup(env)
+
+    for action, answers in (("git.push", ("session", "always")), ("npm.install", ("always", "session"))):
+        asked = [await ask(env, laptop, session, action) for _ in answers]  # both raised before any grant
+        for request, grant in zip(asked, answers, strict=True):
+            params = {"requestId": request["requestId"], "decision": "approve", "grant": grant}
+            await env.call(phone, "approval/Decide", params)
+    grants = (await env.call(phone, "approval/Grants"))["grants"]
+
+    assert sorted((g["action"], g["expiresAt"]) for g in grants) == [
+        ("git.push", None),
+        ("npm.install", None),
+    ]
+
+
+async def test_a_disabled_phone_does_not_count_as_a_push_device(env: Env) -> None:
+    laptop, _, _ = await setup(env)
+    async with env.hub.push.engine.begin() as conn:
+        await conn.execute(
+            push_subscriptions.insert().values(
+                endpoint="https://push.example/p", agent_id="phone", p256dh="k", auth="a", created_at=0
+            )
+        )
+    await env.call(laptop, "device/Disable", {"device": "phone"})
+
+    with pytest.raises(RpcError) as refused:
+        await env.call(laptop, "approval/SetAway", {"away": True})
+
+    assert refused.value.code == 4145
+
+
+async def test_an_expiry_that_is_not_a_number_is_a_bad_request(env: Env) -> None:
+    laptop, phone, session = await setup(env)
+    await env.hub.sessions.add_member(session, "phone")
+
+    with pytest.raises(RpcError) as request:
+        await env.call(laptop, "approval/Request", {"action": "git.push", "expiresInSeconds": "soon"})
+    with pytest.raises(RpcError) as grant:
+        await env.call(
+            phone,
+            "approval/Grant",
+            {"session": session, "device": "laptop.claude", "action": "x", "expiresInSeconds": [1]},
+        )
+
+    assert request.value.code == grant.value.code == 4144
+
+
+async def test_a_decision_that_cannot_reach_the_worker_is_not_stored(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sender, worker = await env.agent("laptop.s"), await env.agent("vps.w")
+    phone = await env.agent("phone")
+    session = await env.session(sender, "vps.w")
+    sent = await env.send(sender, "vps.w", "push it", contextId=session)
+    task_id = sent["result"]["task"]["id"]
+    approval = {"requestId": "req-1", "action": "git.push", "summary": "push"}
+    message = {"messageId": "m", "role": "ROLE_AGENT", "parts": [{"text": "ok?"}]}
+    status = {
+        "state": "TASK_STATE_INPUT_REQUIRED",
+        "message": {**message, "metadata": {"approval": approval}},
+    }
+    await env.call(worker, "inbox/Update", {"taskId": task_id, "status": status})
+    real = env.hub.inbox.enqueue
+
+    async def hub_dies(*args: object, **kwargs: object) -> str:
+        raise RuntimeError("hub stopped")
+
+    monkeypatch.setattr(env.hub.inbox, "enqueue", hub_dies)
+    with pytest.raises(RpcError):
+        await env.call(phone, "approval/Decide", {"requestId": "req-1", "decision": "approve"})
+    monkeypatch.setattr(env.hub.inbox, "enqueue", real)
+    await env.call(phone, "approval/Decide", {"requestId": "req-1", "decision": "approve"})
+    items = (await env.call(worker, "inbox/Poll", {}))["items"]
+
+    assert any(
+        i["message"].get("metadata", {}).get("approval", {}).get("requestId") == "req-1" for i in items
+    )

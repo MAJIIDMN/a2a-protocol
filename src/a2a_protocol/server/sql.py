@@ -427,6 +427,14 @@ async def is_participant(engine: AsyncEngine, context_id: str, agent_id: str) ->
         return (await conn.execute(query)).first() is not None
 
 
+async def owner_of(engine: AsyncEngine, device_id: str) -> str | None:
+    """The owner of a device; None for clients that are not devices."""
+    query = sa.select(devices.c.owner_id).where(devices.c.device_id == device_id)
+    async with engine.connect() as conn:
+        owner = (await conn.execute(query)).scalar()
+    return str(owner) if owner is not None else None
+
+
 async def lead_of(engine: AsyncEngine, context_id: str) -> str | None:
     query = sa.select(sessions.c.lead_device).where(sessions.c.session_id == context_id)
     async with engine.connect() as conn:
