@@ -103,6 +103,7 @@ it names no session.
 
 - Request: `{ "requestId": "string" }`
 - Response: `ApprovalRequest`. Devices of the request's owner see it; others get error 4140.
+  A working device checks a decision it received this way, by ID, before acting on it.
 
 ### `approval/Decide`
 
@@ -110,7 +111,11 @@ it names no session.
 - Response: the updated core `Task`, or the `ApprovalRequest` for a request without a task.
 - `grant` with `approve` also creates a grant for the request's session, device and action:
   `session` expires after 12 hours, `always` never expires. It is ignored with `reject`, and a
-  request outside a session cannot take one (error 4144).
+  request outside a session cannot take one (error 4144). When a grant for the same session,
+  device and action is already active, the answer only ever extends it: `always` removes its
+  expiry, and `session` never shortens a longer one.
+- The decision and the message to the working device are stored together: either both happen or
+  neither does, so a failed call can be repeated.
 - Effects:
   - **approve**: the hub records the decision and delivers a `Message` to the working device in
     the same task with `metadata["approval"] = {"requestId", "decision": "approve", "decidedBy",
@@ -212,7 +217,7 @@ The grant recap.
 | 4141 | 409 | Already decided or expired |
 | 4142 | 403 | Caller may not decide this request: another owner, or the device that raised it |
 | 4143 | 403 | Caller may not grant: another owner, or the target device itself |
-| 4144 | 400 | Target device is not a member of the session, expiry out of range, or a grant asked for a request outside a session |
+| 4144 | 400 | Target device is not a member of the session, expiry out of range or not a whole number, or a grant asked for a request outside a session |
 | 4145 | 409 | Away cannot turn on: no device of the owner has notifications on |
 
 ## Security

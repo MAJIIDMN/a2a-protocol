@@ -162,7 +162,9 @@ The access recap of a session.
 - Request: `{ "session": "ID or name", "device": "ID or name" }`
 - Response: `{ "members": [Member] }`
 - The device is cut off at once from the session's tasks, snapshots, artifacts and inbox items.
-  What it sent stays in the history. The owner device cannot revoke itself.
+  Its grants in the session are revoked and pending handoff offers to or from it are canceled,
+  also when it leaves by itself. What it sent stays in the history. The owner device cannot
+  revoke itself.
 
 ### `session/Rename` (owner)
 
