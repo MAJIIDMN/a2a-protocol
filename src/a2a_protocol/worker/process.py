@@ -60,9 +60,8 @@ async def run_process(
             async with anyio.create_task_group() as tg:
                 tg.start_soon(_feed, process, stdin or b"")
                 async for chunk in process.stdout:
-                    out += chunk
-                    if len(out) > max_bytes:
-                        break
+                    if len(out) <= max_bytes:  # past it, read on and drop, or the agent blocks on a full pipe
+                        out += chunk
             return out, await process.wait()
     except TimeoutError:
         _kill(process)

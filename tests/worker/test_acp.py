@@ -1,8 +1,10 @@
 """The ACP runner against a fake ACP agent, inside a worker on a real hub app."""
 
+import sys
 from pathlib import Path
 
 import anyio
+import httpx
 import pytest
 
 from a2a_protocol.client import HubClient
@@ -124,3 +126,23 @@ def test_a_policy_with_an_acp_runner_loads_its_command_and_approvals(tmp_path: P
 
     assert isinstance(config.runner, Acp) and config.runner.command == ["opencode", "acp"]
     assert config.runner.tools == ["file.read", "git.*"] and config.runner.approvals == ["git.push"]
+
+
+async def test_an_agent_that_exits_at_once_gives_a_failed_result(tmp_path: Path) -> None:
+    runner = Acp(command=[sys.executable, "-c", "pass"], workdir=tmp_path, timeout_seconds=10)
+
+    result = await runner.run("hello")
+
+    assert result.is_error and "exited" in result.text
+
+
+async def test_a_hub_error_while_asking_the_owner_refuses_the_tool(tmp_path: Path) -> None:
+    async def hub_down(action: str, summary: str, details: dict) -> bool:  # type: ignore[type-arg]
+        raise httpx.ConnectError("hub restarting")
+
+    runner = acp(tmp_path)
+    runner.approvals, runner.ask = ["git.push"], hub_down
+
+    result = await runner.run("run: git push origin main")
+
+    assert result.text.startswith("done: run: git push origin main [no]")

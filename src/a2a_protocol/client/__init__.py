@@ -22,7 +22,7 @@ from a2a.types import AgentCard
 from google.protobuf.json_format import ParseDict
 
 from a2a_protocol import EXTENSION_BASE_URI
-from a2a_protocol.auth import AgentKey, BearerAuth, TokenSource, verify_card
+from a2a_protocol.auth import AgentKey, BearerAuth, OAuthError, TokenSource, verify_card
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +129,8 @@ class HubClient:
         self._owns_http = http is None
         self.tokens = TokenSource(key=key, token_url=f"{self.hub}/oauth/token", http=self._http)
         self._auth = BearerAuth(self.tokens)
+        self.retry_seconds = 1.0
+        """First wait before `update` tries again after a dropped connection; it doubles each time."""
 
     @classmethod
     def from_config(cls, config: ClientConfig, http: httpx.AsyncClient | None = None) -> HubClient:
@@ -223,6 +225,19 @@ class HubClient:
         return dict(await self._rpc(f"{self.hub}/agents/{to}/a2a", "CancelTask", {"id": task_id}))
 
     async def update(self, task_id: str, **fields: Any) -> dict[str, Any]:
+        """Updates a task in this device's inbox. A dropped connection or a 5xx is tried again, up to
+        four times: the same status or artifact sent twice changes nothing."""
+        wait = self.retry_seconds
+        for _ in range(3):
+            try:
+                return dict(await self.call("inbox/Update", {"taskId": task_id, **fields}))
+            except (httpx.TransportError, httpx.HTTPStatusError, OAuthError) as e:
+                status = getattr(getattr(e, "response", None), "status_code", getattr(e, "status", 500))
+                if status < 500:
+                    raise
+                logger.warning("task %s update failed, trying again: %s", task_id, e)
+            await anyio.sleep(wait)
+            wait *= 2
         return dict(await self.call("inbox/Update", {"taskId": task_id, **fields}))
 
     async def upload(
@@ -297,7 +312,7 @@ class HubClient:
                             yield dict(json.loads(line[5:])["result"])
                         elif line.startswith("data:") and event == "reauth":
                             break
-            except (httpx.HTTPError, HubError) as e:
+            except (httpx.HTTPError, HubError, OAuthError) as e:
                 logger.warning("inbox stream dropped: %s", e)
                 await anyio.sleep(backoff * (0.5 + random.random()))
                 backoff = min(backoff * 2, max_backoff)

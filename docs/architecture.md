@@ -75,6 +75,11 @@ admits nobody without a code, and only its admin creates owners.
   policy lists. Anything else lands in the inbox, and risky actions wait for another device of the
   same owner through the approval extension, whoever sent them. Only the owner's explicit grant
   lets an action through without asking.
+- **A worker fails a task, never itself.** A broken agent, a missing binary or a dropped
+  connection ends that task as failed and the worker takes the next one. Task updates are sent
+  again after a dropped connection. The state file names the task that is running, so a worker
+  that was stopped in the middle marks that task failed when it starts again, instead of leaving
+  it working forever.
 - **Any coding agent, limits enforced by the agent.** A runner states whether its agent refuses
   tools the policy does not list (Claude Code through `--allowedTools`, OpenCode through a
   deny-by-default permission config). A runner that cannot, such as a plain command line, may

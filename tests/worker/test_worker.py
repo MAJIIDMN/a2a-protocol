@@ -1,17 +1,20 @@
 """The worker against a real hub app, with a fake `claude` binary."""
 
+import sys
 from pathlib import Path
 
 import anyio
+import httpx
 import pytest
 
+from a2a_protocol.auth import AgentKey
 from a2a_protocol.client import HubClient
 from a2a_protocol.worker import Policy, Worker, WorkerConfig
 from a2a_protocol.worker.claude import ClaudeCode
 from a2a_protocol.worker.command import Command
 from a2a_protocol.worker.notify import Notifier, desktop
 from a2a_protocol.worker.opencode import OpenCode
-from a2a_protocol.worker.process import Runner
+from a2a_protocol.worker.process import Runner, RunResult, run_process
 from tests.ext.conftest import Agent, Env
 
 pytestmark = pytest.mark.anyio
@@ -340,3 +343,165 @@ def test_notification_command_gets_title_and_body(tmp_path: Path) -> None:
     send("A2A: alice/site", "2 new items")
 
     assert out.read_text() == "A2A: alice/site|2 new items"
+
+
+async def approve_waiting(env: Env, sender: Agent, owner: Agent, task_id: str) -> None:
+    waiting = await wait_state(env, sender, "vps.w", task_id, "TASK_STATE_INPUT_REQUIRED")
+    request_id = waiting["status"]["message"]["metadata"]["approval"]["requestId"]
+    await env.call(owner, "approval/Decide", {"requestId": request_id, "decision": "approve"})
+
+
+async def test_an_approval_counts_after_a_hundred_earlier_decisions(env: Env, tmp_path: Path) -> None:
+    sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
+    owner = await env.agent("laptop.owner", scopes={"tasks:read", "tasks:send"})
+    for _ in range(101):
+        old = await env.call(me, "approval/Request", {"action": "x"})
+        await env.call(owner, "approval/Decide", {"requestId": old["requestId"], "decision": "reject"})
+    worker = await make_worker(env, me, tmp_path)
+    client = HubClient("https://hub.test", sender.key, env.http)
+
+    task = await client.send("vps.w", "commit and push", context_id=await env.session(sender, "vps.w"))
+    await worker.handle(await next_item(env, me))
+    await approve_waiting(env, sender, owner, task["id"])
+    await worker.handle(await next_item(env, me))
+
+    await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_COMPLETED")
+
+
+async def test_two_tasks_waiting_in_one_session_both_run_once_approved(env: Env, tmp_path: Path) -> None:
+    sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
+    owner = await env.agent("laptop.owner", scopes={"tasks:read", "tasks:send"})
+    worker = await make_worker(env, me, tmp_path)
+    client = HubClient("https://hub.test", sender.key, env.http)
+    session = await env.session(sender, "vps.w")
+    tasks = []
+    for _ in range(2):
+        tasks.append(await client.send("vps.w", "commit and push", context_id=session))
+        await worker.handle(await next_item(env, me))
+
+    for task in tasks:
+        await approve_waiting(env, sender, owner, task["id"])
+        await worker.handle(await next_item(env, me))
+
+    for task in tasks:
+        await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_COMPLETED")
+
+
+class DropsUpdates(httpx.AsyncBaseTransport):
+    """Passes requests to the hub, but the first `drops` inbox/Update calls never arrive."""
+
+    def __init__(self, inner: httpx.AsyncBaseTransport, drops: int) -> None:
+        self.inner, self.drops = inner, drops
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if b'"inbox/Update"' in request.content and self.drops > 0:
+            self.drops -= 1
+            raise httpx.ConnectError("hub restarting", request=request)
+        return await self.inner.handle_async_request(request)
+
+
+async def test_a_report_that_fails_to_arrive_is_sent_again(env: Env, tmp_path: Path) -> None:
+    sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
+    worker = await make_worker(env, me, tmp_path)
+    flaky = httpx.AsyncClient(transport=DropsUpdates(env.http._transport, 2), base_url="https://hub.test")
+    worker.client = HubClient("https://hub.test", me.key, flaky)
+    worker.client.retry_seconds = 0.01
+    client = HubClient("https://hub.test", sender.key, env.http)
+    task = await client.send("vps.w", "run tests", context_id=await env.session(sender, "vps.w"))
+
+    await worker.handle(await next_item(env, me))
+
+    await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_COMPLETED")
+
+
+class Breaks:
+    """A runner whose first run raises; later runs answer."""
+
+    resumes = True
+    enforces_tools = True
+
+    def __init__(self) -> None:
+        self.runs = 0
+
+    async def run(self, prompt: str, session_id: str | None = None, extra_tools: object = ()) -> RunResult:
+        self.runs += 1
+        if self.runs == 1:
+            raise ValueError("the agent's output made no sense")
+        return RunResult("fine", None, False)
+
+
+async def test_a_task_that_crashes_fails_and_the_next_one_still_runs(env: Env, tmp_path: Path) -> None:
+    sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
+    worker = await make_worker(env, me, tmp_path, Breaks())  # type: ignore[arg-type]
+    client = HubClient("https://hub.test", sender.key, env.http)
+    session = await env.session(sender, "vps.w")
+    first = await client.send("vps.w", "one", context_id=session)
+    await worker.handle(await next_item(env, me))
+    second = await client.send("vps.w", "two", context_id=session)
+    await worker.handle(await next_item(env, me))
+
+    failed = await wait_state(env, sender, "vps.w", first["id"], "TASK_STATE_FAILED")
+    await wait_state(env, sender, "vps.w", second["id"], "TASK_STATE_COMPLETED")
+    assert "the agent's output made no sense" in failed["status"]["message"]["parts"][0]["text"]
+
+
+async def test_a_missing_agent_binary_fails_the_task(env: Env, tmp_path: Path) -> None:
+    sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
+    worker = await make_worker(env, me, tmp_path, ClaudeCode(binary="no-such-claude", workdir=tmp_path))
+    client = HubClient("https://hub.test", sender.key, env.http)
+    task = await client.send("vps.w", "run tests", context_id=await env.session(sender, "vps.w"))
+
+    await worker.handle(await next_item(env, me))
+
+    failed = await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_FAILED")
+    assert "no-such-claude" in failed["status"]["message"]["parts"][0]["text"]
+
+
+async def test_a_task_cut_off_by_a_restart_is_marked_failed(env: Env, tmp_path: Path) -> None:
+    sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
+    worker = await make_worker(env, me, tmp_path)
+    client = HubClient("https://hub.test", sender.key, env.http)
+    task = await client.send("vps.w", "sleep 30", context_id=await env.session(sender, "vps.w"))
+    item = await next_item(env, me)
+
+    with anyio.fail_after(8):
+        async with anyio.create_task_group() as tg:  # the worker stops while the agent runs
+            tg.start_soon(worker.handle, item)
+            while worker._current is None:
+                await anyio.sleep(0.02)
+            tg.cancel_scope.cancel()
+    restarted = await make_worker(env, me, tmp_path)
+    stop = anyio.Event()
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(restarted.run, stop)
+        failed = await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_FAILED")
+        stop.set()
+
+    assert "restarted" in failed["status"]["message"]["parts"][0]["text"]
+
+
+async def test_output_past_the_limit_is_cut_without_waiting_for_the_timeout(tmp_path: Path) -> None:
+    code = "import sys; sys.stdout.write('x' * 1_500_000)"
+
+    with anyio.fail_after(3):
+        done = await run_process([sys.executable, "-c", code], tmp_path, 30, max_bytes=800_000)
+
+    assert done is not None and done[1] == 0 and 800_000 <= len(done[0]) < 1_500_000
+
+
+async def test_the_inbox_stream_keeps_trying_when_the_token_endpoint_fails() -> None:
+    def hub(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, text="<html>Bad Gateway</html>")
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(hub))
+    client = HubClient("https://hub.test", AgentKey.generate(kid="d"), http)
+    stop = anyio.Event()
+
+    async def read() -> None:
+        async for _ in client.inbox(stop=stop, max_backoff=0.1):
+            pass
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(read)
+        await anyio.sleep(1.5)
+        stop.set()

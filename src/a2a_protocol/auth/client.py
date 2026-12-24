@@ -81,7 +81,10 @@ class TokenSource:
             form["scope"] = self._scope
         requested_at = self._clock()
         response = await self._http.post(self._token_url, data=form)
-        body = response.json()
+        try:
+            body = response.json()
+        except ValueError:  # a proxy's error page while the hub restarts
+            raise OAuthError("server_error", response.text[:200], response.status_code) from None
         if response.status_code != 200:
             raise OAuthError(
                 body.get("error", "server_error"), body.get("error_description", ""), response.status_code

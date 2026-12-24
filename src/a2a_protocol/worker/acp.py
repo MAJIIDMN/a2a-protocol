@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -24,6 +25,8 @@ from anyio.streams.buffered import BufferedByteReceiveStream
 
 from a2a_protocol.cli.permission import action_for, command_of, mask, shorten
 from a2a_protocol.worker.process import RunResult, _kill
+
+logger = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = 1
 KIND_ACTIONS = {
@@ -156,7 +159,10 @@ class Acp:
             return True
         if self.ask is not None and _matches(action, self.approvals):
             details = {"tool": tool_call.get("title", ""), "kind": tool_call.get("kind", "other")}
-            return await self.ask(action, summary_of(tool_call), details)
+            try:
+                return await self.ask(action, summary_of(tool_call), details)
+            except Exception as e:  # the hub may be restarting: refuse rather than end the run
+                logger.warning("asking the owner about %s failed: %s", action, e)
         return False
 
     async def _request(self, message: dict[str, Any]) -> Any:
@@ -195,6 +201,13 @@ class Acp:
             return RunResult(f"the ACP agent timed out after {self.timeout_seconds:.0f}s", session_id, True)
         except (RuntimeError, OSError, KeyError) as e:
             return RunResult(f"the ACP agent failed: {e}", session_id, True)
+        except ExceptionGroup as group:  # raised inside the reader's task group
+            found: BaseException | None = group.subgroup((RuntimeError, OSError, KeyError))
+            if found is None:
+                raise
+            while isinstance(found, BaseExceptionGroup):
+                found = found.exceptions[0]
+            return RunResult(f"the ACP agent failed: {found}", session_id, True)
         finally:
             _kill(process)
         return result

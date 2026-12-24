@@ -213,6 +213,7 @@ class Worker:
 
     async def run(self, stop: anyio.Event | None = None) -> None:
         stop = stop or anyio.Event()
+        await self._recover()
         async with anyio.create_task_group() as tg:
             tg.start_soon(self._heartbeats, stop)
             if self.config.policy.notify:
@@ -253,9 +254,29 @@ class Worker:
             if item["kind"] == "message":
                 await self._queue_send.send(item)
 
+    async def _recover(self) -> None:
+        """Fails the task a stopped worker left running; its item was acked, so nobody else takes it."""
+        task_id = self._sessions.pop("current", None)
+        if task_id:
+            await self._fail(task_id, "The worker restarted while it ran this task. Send it again.")
+            self._save_state()
+
+    async def _fail(self, task_id: str, text: str) -> None:
+        message = {"messageId": uuid.uuid4().hex, "role": "ROLE_AGENT", "parts": [{"text": text}]}
+        try:
+            await self.client.update(task_id, status={"state": "TASK_STATE_FAILED", "message": message})
+        except Exception as e:  # already ended, or the hub is still away
+            logger.warning("could not mark task %s failed: %s", task_id, e)
+
     async def _work(self, stop: anyio.Event) -> None:
         async for item in self._queue_recv:
-            await self.handle(item)
+            try:
+                await self.handle(item)
+            except Exception as e:  # one broken task must not stop the queue
+                logger.exception("task %s broke the worker", item.get("taskId"))
+                await self._fail(item["taskId"], f"The worker failed: {e}")
+                self._sessions.pop("current", None)
+                self._save_state()
 
     async def handle(self, item: dict[str, Any]) -> None:
         """Runs one message item to an end state, an approval request, or a cancel."""
@@ -269,15 +290,15 @@ class Worker:
         extra: Any = ()
         if decision is not None:
             # Anyone who can message this agent could fake the metadata, so ask the hub what was decided.
-            if not await self._approved(context_id, task_id, str(decision.get("requestId", ""))):
+            if not await self._approved(task_id, str(decision.get("requestId", ""))):
                 logger.warning("ignoring unverified approval on task %s", task_id)
                 return
-            action = self._sessions.get(f"{context_id}:action", "")
+            action = self._sessions.get(f"{task_id}:action", "")
             extra = self.config.policy.approvals.get(action, [])
             prompt = f"A human approved {action}. Run it now, then finish the task and report the result."
             if not runner.resumes:  # a fresh run needs the task and what it already did
-                task = self._sessions.get(f"{context_id}:prompt", "")
-                earlier = self._sessions.get(f"{context_id}:output", "")
+                task = self._sessions.get(f"{task_id}:prompt", "")
+                earlier = self._sessions.get(f"{task_id}:output", "")
                 prompt = f"{task}\n\nYour earlier output:\n{earlier}\n\n{prompt}"
         else:
             prompt = text + (
@@ -295,19 +316,29 @@ class Worker:
             return
         scope = anyio.CancelScope()
         self._current = (task_id, scope)
+        self._sessions["current"] = task_id  # stays when the worker stops mid-run; see _recover
+        self._save_state()
         result: RunResult | None = None
         try:
             await self.heartbeat()
             with scope:
-                result = await runner.run(prompt, self._sessions.get(context_id), extra)
+                try:
+                    result = await runner.run(prompt, self._sessions.get(context_id), extra)
+                except Exception as e:  # a missing binary or a runner bug fails this task only
+                    logger.exception("runner failed on task %s", task_id)
+                    result = RunResult(f"The agent failed to run: {e}", None, True)
         finally:
             self._current = None
         if result is None:  # canceled; the hub already marked the task
+            self._sessions.pop("current", None)
+            self._save_state()
             return
         if result.session_id:
             self._sessions[context_id] = result.session_id
             self._save_state()
         await self._report(task_id, context_id, result, approved=decision is not None, prompt=prompt)
+        self._sessions.pop("current", None)
+        self._save_state()
 
     async def _spend(self, task_id: str, context_id: str) -> bool:
         """One unit of the device's budget for a run; False, with the task failed, when it is used up."""
@@ -331,14 +362,14 @@ class Worker:
         notes = snap["parts"][0]["text"]
         return f"Latest notes of this session:\n{notes}\n\n---\n\n{prompt}"
 
-    async def _approved(self, context_id: str, task_id: str, request_id: str) -> bool:
-        if not request_id or self._sessions.get(f"{context_id}:request") != request_id:
+    async def _approved(self, task_id: str, request_id: str) -> bool:
+        if not request_id or self._sessions.get(f"{task_id}:request") != request_id:
             return False
-        page = await self.client.call("approval/List", {"state": "decided", "pageSize": 100})
-        return any(
-            r["requestId"] == request_id and r["taskId"] == task_id and r["state"] == "approved"
-            for r in page["requests"]
-        )
+        try:
+            request = await self.client.call("approval/Get", {"requestId": request_id})
+        except HubError:
+            return False
+        return bool(request["taskId"] == task_id and request["state"] == "approved")
 
     async def _report(
         self, task_id: str, context_id: str, result: RunResult, approved: bool, prompt: str = ""
@@ -352,11 +383,11 @@ class Worker:
             action = str(ask.get("action", ""))
             if action in self.config.policy.approvals:
                 request_id = uuid.uuid4().hex
-                self._sessions[f"{context_id}:action"] = action
-                self._sessions[f"{context_id}:request"] = request_id
+                self._sessions[f"{task_id}:action"] = action
+                self._sessions[f"{task_id}:request"] = request_id
                 if not self.config.runner.resumes:
-                    self._sessions[f"{context_id}:prompt"] = prompt
-                    self._sessions[f"{context_id}:output"] = result.text
+                    self._sessions[f"{task_id}:prompt"] = prompt
+                    self._sessions[f"{task_id}:output"] = result.text
                 self._save_state()
                 summary = str(ask.get("summary", action))[:500]
                 request = {
