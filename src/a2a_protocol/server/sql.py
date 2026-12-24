@@ -95,6 +95,8 @@ enrollment_codes = sa.Table(
     sa.Column("issued_by", sa.String(200), nullable=False),
     sa.Column("expires_at", sa.Double, nullable=False),
     sa.Column("used_at", sa.Double, nullable=True),
+    # Set for a code a device issued: it enrolls only once this approval is approved.
+    sa.Column("approval_id", sa.String(200), nullable=True),
 )
 
 inbox_items = sa.Table(

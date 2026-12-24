@@ -58,14 +58,14 @@ def test_owner_code_enrolls_devices_that_see_each_other(
 ) -> None:
     admin(settings, capsys, "init")
     owner = admin(settings, capsys, "owner", "create", "majiid")
+    second = admin(settings, capsys, "owner", "code", "majiid")
 
     async def run() -> tuple[list[str], str]:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=create_app(settings)), base_url="https://hub.test"
         ) as http:
-            laptop = await enroll(http, owner["enrollmentCode"], "laptop")  # type: ignore[index]
-            code = (await laptop.call("device/IssueEnrollmentCode"))["code"]
-            vps = await enroll(http, code, "vps")
+            await enroll(http, owner["enrollmentCode"], "laptop")  # type: ignore[index]
+            vps = await enroll(http, second["enrollmentCode"], "vps")  # type: ignore[index]
             entries = (await vps.call("directory/List"))["entries"]
             return sorted(e["deviceName"] for e in entries), vps.agent_id
 

@@ -24,6 +24,7 @@ from a2a_protocol.server.app import ENROLL_PATH
 from a2a_protocol.server.limits import RateLimitMiddleware
 from a2a_protocol.server.sql import (
     SqlRevocationList,
+    approvals,
     client_keys,
     clients,
     devices,
@@ -79,6 +80,7 @@ class Devices:
         self.hub_url = hub_url.rstrip("/")
         self._revocations = revocations
         self.sessions: Any = None  # the session extension, set by the hub
+        self.approvals: Any = None  # the approval extension, set by the hub
 
     # Admin side: called by the hub's admin CLI, never over HTTP.
 
@@ -118,12 +120,18 @@ class Devices:
         for device_id in ids:
             await self.disable(device_id)
 
-    async def issue_code(self, owner_id: str, issued_by: str) -> tuple[str, float]:
+    async def issue_code(
+        self, owner_id: str, issued_by: str, approval_id: str | None = None
+    ) -> tuple[str, float]:
         code, expires_at = new_code("enr_"), time.time() + CODE_TTL
         async with self.engine.begin() as conn:
             await conn.execute(
                 enrollment_codes.insert().values(
-                    code_hash=code_hash(code), owner_id=owner_id, issued_by=issued_by, expires_at=expires_at
+                    code_hash=code_hash(code),
+                    owner_id=owner_id,
+                    issued_by=issued_by,
+                    expires_at=expires_at,
+                    approval_id=approval_id,
                 )
             )
         return code, expires_at
@@ -194,6 +202,12 @@ class Devices:
                 row = (await conn.execute(enrollment_codes.select().where(*live))).first()
                 if row is None:
                     raise ValueError("invalid_code")
+                if row.approval_id is not None:
+                    state = await conn.execute(
+                        sa.select(approvals.c.state).where(approvals.c.request_id == row.approval_id)
+                    )
+                    if state.scalar() != "approved":
+                        raise ValueError("code_not_approved")
                 # The conditional update is the claim: of two requests with one code, only one updates a row.
                 claimed = await conn.execute(enrollment_codes.update().where(*live).values(used_at=now))
                 owner = (await conn.execute(owners.select().where(owners.c.owner_id == row.owner_id))).one()
@@ -285,8 +299,21 @@ class Devices:
         return str(device_id)
 
     async def _issue(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        code, expires_at = await self.issue_code(await self._mine(caller), caller.agent_id)
-        return {"code": code, "expiresAt": rfc3339(expires_at)}
+        # An agent holds its device's key, so a code it issues waits for the owner on another device.
+        owner_id = await self._mine(caller)
+        request_id = new_id("apr_")
+        code, expires_at = await self.issue_code(owner_id, caller.agent_id, request_id)
+        await self.approvals.ask(
+            caller.agent_id,
+            {
+                "action": "device.add",
+                "summary": "Add a new device to your account",
+                "details": {},
+                "risk": "high",
+            },
+            request_id,
+        )
+        return {"code": code, "expiresAt": rfc3339(expires_at), "requestId": request_id, "state": "pending"}
 
     async def _list(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         ids = await self._own_devices(await self._mine(caller), bool(params.get("includeDisabled", False)))
@@ -338,7 +365,8 @@ class Devices:
         except ValueError as e:
             error = (
                 str(e)
-                if str(e) in ("invalid_code", "invalid_key", "invalid_label", "name_taken")
+                if str(e)
+                in ("invalid_code", "code_not_approved", "invalid_key", "invalid_label", "name_taken")
                 else "invalid_request"
             )
             return JSONResponse({"error": error}, status_code=400)

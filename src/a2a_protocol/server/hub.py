@@ -165,6 +165,7 @@ def create_hub(
         retention_days=config.retention_days,
     )
     approvals = Approvals(engine, inbox, directory, sessions)
+    devices.approvals = approvals
     snapshots = Snapshots(engine, inbox)
     handoffs = Handoffs(engine, directory, inbox, snapshots, sessions)
     budgets = Budgets(engine, directory, sessions)

@@ -125,7 +125,9 @@ class Approvals:
                 )
         except IntegrityError:
             return False  # the device re-sent the same request
-        grant = await self._live_grant(context_id, agent_id, str(request.get("action", "")))
+        action = str(request.get("action", ""))
+        # No grant ever adds a device: each new device is the owner's call.
+        grant = None if action == "device.add" else await self._live_grant(context_id, agent_id, action)
         if grant is not None:
             await self._settle(request_id, "approve", grant.grant_id, "", f"auto-approved ({grant.grant_id})")
             async with self._engine.begin() as conn:
@@ -146,6 +148,12 @@ class Approvals:
         for observer in self.request_observers:
             await observer(agent_id, view)
         return True
+
+    async def ask(self, agent_id: str, request: dict[str, Any], request_id: str) -> None:
+        """A request the hub raises for a device outside any task, such as adding a device."""
+        await self._raise(
+            agent_id, agent_id, "", "", request, request_id, time.time() + self.default_expiry_seconds
+        )
 
     async def _session_name(self, context_id: str) -> str:
         return (await self._sessions.names([context_id]))[context_id] if context_id else "no session"

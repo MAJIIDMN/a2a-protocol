@@ -278,7 +278,10 @@ async def test_enroll_join_claim_grant_and_revoke_through_the_cli(
         "--key",
         str(tmp_path / "budi.pem"),
     )
-    invite = laptop.with_link(await laptop.call("device/IssueEnrollmentCode"), "enroll")["link"]
+    issued = await laptop.call("device/IssueEnrollmentCode")
+    phone = await live.client("phone")
+    await phone.call("approval/Decide", {"requestId": issued["requestId"], "decision": "approve"})
+    invite = laptop.with_link(issued, "enroll")["link"]
     vps = await cli(mine_config, "enroll", invite, "--name", "vps", "--key", str(tmp_path / "vps.pem"))
     created = laptop.with_link(await laptop.call("session/Create", {"slug": "plans"}), "join")
     await cli(budi_config, "session", "join", created["link"])

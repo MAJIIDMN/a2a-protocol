@@ -41,6 +41,18 @@ async def enrolled(env: Env, code: str, label: str) -> Agent:
     return as_device(env, body["deviceId"], AgentKey(body["deviceId"], key.alg, key.private_key))
 
 
+async def admin_code(env: Env, handle: str) -> str:
+    owner = await env.hub.devices.owner(handle)
+    return (await env.hub.devices.issue_code(owner["ownerId"], "admin"))[0]
+
+
+async def device_code(env: Env, issuer: Agent, approver: Agent) -> str:
+    """A code issued by one device and approved on another, as the owner does on the phone."""
+    issued = await env.call(issuer, "device/IssueEnrollmentCode")
+    await env.call(approver, "approval/Decide", {"requestId": issued["requestId"], "decision": "approve"})
+    return str(issued["code"])
+
+
 async def test_first_device_enrolls_with_the_admin_code(env: Env) -> None:
     owner, code = await env.hub.devices.create_owner("majiid")
 
@@ -79,21 +91,42 @@ async def test_enroll_refuses_bad_requests(env: Env) -> None:
     assert reused == old == unknown == (400, {"error": "invalid_code"})
 
 
+async def test_a_device_issued_code_works_only_after_another_device_approves(env: Env) -> None:
+    _, code = await env.hub.devices.create_owner("majiid")
+    laptop = await enrolled(env, code, "laptop")
+    phone = await enrolled(env, await admin_code(env, "majiid"), "phone")
+    issued = await env.call(laptop, "device/IssueEnrollmentCode")
+    refused = await env.call(laptop, "device/IssueEnrollmentCode")
+
+    early = await enroll(env, issued["code"], "vps")
+    with pytest.raises(RpcError) as own:
+        await env.call(laptop, "approval/Decide", {"requestId": issued["requestId"], "decision": "approve"})
+    asked = await env.call(phone, "approval/Get", {"requestId": issued["requestId"]})
+    await env.call(phone, "approval/Decide", {"requestId": issued["requestId"], "decision": "approve"})
+    await env.call(phone, "approval/Decide", {"requestId": refused["requestId"], "decision": "reject"})
+
+    assert (issued["state"], asked["action"], asked["state"]) == ("pending", "device.add", "pending")
+    assert early == (400, {"error": "code_not_approved"})
+    assert own.value.code == 4142
+    assert (await enroll(env, issued["code"], "vps"))[0] == 201
+    assert await enroll(env, refused["code"], "desk") == (400, {"error": "code_not_approved"})
+
+
 async def test_enrolled_device_adds_another_and_owners_stay_apart(env: Env) -> None:
     _, code = await env.hub.devices.create_owner("majiid")
     _, budi_code = await env.hub.devices.create_owner("budi")
     laptop = await enrolled(env, code, "laptop")
+    phone = await enrolled(env, await admin_code(env, "majiid"), "phone")
     budi = await enrolled(env, budi_code, "laptop")
 
-    issued = await env.call(laptop, "device/IssueEnrollmentCode")
-    vps = await enrolled(env, issued["code"], "vps")
-    taken = await enroll(env, (await env.call(laptop, "device/IssueEnrollmentCode"))["code"], "vps")
+    vps = await enrolled(env, await device_code(env, laptop, phone), "vps")
+    taken = await enroll(env, await device_code(env, laptop, phone), "vps")
     seen = [e["deviceName"] for e in (await env.call(laptop, "directory/List"))["entries"]]
     with pytest.raises(RpcError) as hidden:
         await env.call(laptop, "directory/Get", {"device": budi.id})
 
-    assert seen == ["majiid.laptop", "majiid.vps"]
-    assert (await env.call(vps, "device/List"))["devices"][1]["enrolledBy"] == laptop.id
+    assert seen == ["majiid.laptop", "majiid.phone", "majiid.vps"]
+    assert (await env.call(vps, "device/List"))["devices"][2]["enrolledBy"] == laptop.id
     assert taken == (400, {"error": "name_taken"})
     assert hidden.value.code == 4120
 
@@ -101,8 +134,8 @@ async def test_enrolled_device_adds_another_and_owners_stay_apart(env: Env) -> N
 async def test_devices_resolve_by_id_full_name_and_label(env: Env) -> None:
     _, code = await env.hub.devices.create_owner("majiid")
     laptop = await enrolled(env, code, "laptop")
-    vps = await enrolled(env, (await env.call(laptop, "device/IssueEnrollmentCode"))["code"], "vps")
-    await enrolled(env, (await env.call(laptop, "device/IssueEnrollmentCode"))["code"], "vps.backup")
+    vps = await enrolled(env, await admin_code(env, "majiid"), "vps")
+    await enrolled(env, await admin_code(env, "majiid"), "vps.backup")
 
     by_full = await env.call(laptop, "directory/Get", {"device": "majiid.vps"})
     by_label = await env.call(laptop, "directory/Get", {"device": "vps"})
@@ -116,7 +149,7 @@ async def test_rename_disable_and_wrong_owner(env: Env) -> None:
     _, code = await env.hub.devices.create_owner("majiid")
     _, budi_code = await env.hub.devices.create_owner("budi")
     laptop = await enrolled(env, code, "laptop")
-    vps = await enrolled(env, (await env.call(laptop, "device/IssueEnrollmentCode"))["code"], "vps")
+    vps = await enrolled(env, await admin_code(env, "majiid"), "vps")
     budi = await enrolled(env, budi_code, "laptop")
 
     renamed = await env.call(laptop, "device/Rename", {"device": "vps", "label": "server"})
