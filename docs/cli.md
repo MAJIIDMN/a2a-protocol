@@ -56,7 +56,7 @@ a2a completion fish > ~/.config/fish/completions/a2a.fish          # fish
 | Command | What it is for |
 | --- | --- |
 | `a2a devices` | The devices you can reach (your own and those sharing a session) with presence. `--query TEXT` filters by name. |
-| `a2a device add` | A one-time invite link for your next device or agent. Valid for 24 hours. |
+| `a2a device add` | A one-time invite link for your next device or agent. Valid for 24 hours, once another of your devices approves its `device.add` request. |
 | `a2a device list` | Your owner's devices; `--all` includes disabled ones. |
 | `a2a device rename DEVICE LABEL` | Give one of your devices a new label. Its ID and key stay. |
 | `a2a device disable DEVICE` | Switch one of your devices off for good, for a machine you no longer use. Its tokens stop working and sessions it owned move to another of your devices. |
@@ -166,7 +166,7 @@ ordinary task from you, under the target's policy and budget.
 
 | Command | What it is for |
 | --- | --- |
-| `a2a schedule add TO TEXT` | Create one. `--every` repeats it (`3600`, `30m`, `6h`, `1d`; at least 5 minutes); `--at` sets the first run in RFC 3339 and alone means once. |
+| `a2a schedule add TO TEXT` | Create one. `--every` repeats it (`3600`, `30m`, `6h`, `1d`; at least 5 minutes); `--at` sets the first run in RFC 3339 with a zone (`Z` or `+07:00`) and alone means once. |
 | `a2a schedule list` | Schedules you made or receive. `--all` includes ended ones; `--session` narrows it. |
 | `a2a schedule delete SCHEDULE_ID` | Stop one. The creator or the target can. |
 
