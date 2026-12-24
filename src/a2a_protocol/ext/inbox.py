@@ -169,8 +169,10 @@ class Inbox:
         limit: int = 100,
         after_seq: int = 0,
         sessions: list[str] | None = None,
+        count: bool = True,
     ) -> list[tuple[int, dict[str, Any]]]:
-        """Pending items, oldest first, counted as one more delivery attempt each."""
+        """Pending items, oldest first. With `count` (streams), each is one more delivery attempt;
+        a poll only looks, so a device that polls often never parks its own items."""
         query = (
             inbox_items.select()
             .where(
@@ -188,6 +190,9 @@ class Inbox:
         delivered, parked = [], []
         async with self._engine.begin() as conn:
             for row in (await conn.execute(query)).all():
+                if not count:
+                    delivered.append((row.seq, _item(row, row.attempts)))
+                    continue
                 attempt = row.attempts + 1
                 if attempt > self.max_delivery_attempts:
                     parked.append(row)
@@ -341,11 +346,11 @@ class Inbox:
             raise ExtError(4103, 400, "limit or waitSeconds out of range")
         sessions = await self._sessions(caller, params)
         woken = self._wake[caller.agent_id]  # before the first look, so an item queued meanwhile wakes it
-        items = await self.deliver(caller.agent_id, limit=limit, sessions=sessions)
+        items = await self.deliver(caller.agent_id, limit=limit, sessions=sessions, count=False)
         if not items and wait > 0:
             with anyio.move_on_after(wait):
                 await woken.wait()
-            items = await self.deliver(caller.agent_id, limit=limit, sessions=sessions)
+            items = await self.deliver(caller.agent_id, limit=limit, sessions=sessions, count=False)
         return {"items": [item for _, item in items]}
 
     async def _subscribe(self, caller: Caller, params: dict[str, Any]) -> AsyncIterator[Event]:

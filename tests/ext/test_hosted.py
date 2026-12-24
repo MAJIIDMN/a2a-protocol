@@ -82,15 +82,28 @@ async def test_devices_of_different_owners_cannot_reach_each_other(env: Env) -> 
     assert refused["error"]["code"] == missing["error"]["code"] == 4003
 
 
+async def first_streamed(env: Env, agent_id: str) -> list[int]:
+    """Opens a stream, as a reconnecting device does, and returns the attempt of the first item."""
+    caller = Caller(agent_id, frozenset({f"agent:{agent_id}"}), expires_at=2**31)
+    events = await env.hub.inbox._subscribe(caller, {})
+    got: list[int] = []
+    with anyio.move_on_after(0.5):
+        async for event in events:
+            got.append(event.data["deliveryAttempt"])
+            break
+    await events.aclose()  # type: ignore[attr-defined]
+    return got
+
+
 async def test_unacked_items_are_redelivered_then_parked_and_the_task_fails(env: Env) -> None:
     env.hub.inbox.max_delivery_attempts = 2
     alice, bob = await env.agent("vps.a"), await env.agent("laptop.b")
     task = (await env.send(alice, "laptop.b", "hi"))["result"]["task"]
 
-    attempts = [
-        i["deliveryAttempt"] for _ in range(3) for i in (await env.call(bob, "inbox/Poll", {}))["items"]
-    ]
+    polled = [len((await env.call(bob, "inbox/Poll", {}))["items"]) for _ in range(5)]
+    attempts = [a for _ in range(3) for a in await first_streamed(env, "laptop.b")]
 
+    assert polled == [1] * 5  # a poll only looks, so a busy poller never loses an item
     assert attempts == [1, 2]
     with anyio.fail_after(5):
         while True:
