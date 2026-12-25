@@ -226,3 +226,27 @@ async def test_long_poll_wakes_up_for_an_item_queued_while_it_looked(
         polled = await env.call(bob, "inbox/Poll", {"waitSeconds": 10})
 
     assert [i["message"]["parts"][0]["text"] for i in polled["items"]] == ["in between"]
+
+
+async def test_a_task_left_open_frees_its_memory_and_still_takes_updates_and_replies(env: Env) -> None:
+    # The SDK keeps an in-memory copy of every task until it ends; an agent that only acks never ends it.
+    env.hub.inbox.live_idle_seconds = 0.2
+    alice, bob = await env.agent("vps.a"), await env.agent("laptop.b")
+    task = (await env.send(alice, "laptop.b", "fyi"))["result"]["task"]
+    registry = env.hub.inbox._handlers[0]._active_task_registry
+
+    with anyio.fail_after(5):
+        while await registry.get(task["id"]) is not None:
+            await anyio.sleep(0.05)
+    await env.call(bob, "inbox/Update", {"taskId": task["id"], "status": {"state": "TASK_STATE_WORKING"}})
+    reply = await env.send(alice, "laptop.b", "and this", taskId=task["id"], contextId=task["contextId"])
+    await env.call(bob, "inbox/Update", {"taskId": task["id"], "status": {"state": "TASK_STATE_COMPLETED"}})
+    got = await env.http.post(
+        "/agents/laptop.b/a2a",
+        json={"jsonrpc": "2.0", "id": 2, "method": "GetTask", "params": {"id": task["id"]}},
+        headers=HEADERS,
+        auth=alice.auth,
+    )
+
+    assert "error" not in reply, reply
+    assert got.json()["result"]["status"]["state"] == "TASK_STATE_COMPLETED"

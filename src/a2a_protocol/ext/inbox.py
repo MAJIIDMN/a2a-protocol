@@ -63,6 +63,10 @@ STOP_STATES = frozenset(
     {*TERMINAL_TASK_STATES, TaskState.TASK_STATE_INPUT_REQUIRED, TaskState.TASK_STATE_AUTH_REQUIRED}
 )
 
+# The SDK keeps an in-memory copy of every task until it ends, and an agent that only acks never
+# ends it: after this long with no update the copy is freed, and later updates go to the store.
+LIVE_IDLE_SECONDS = 600.0
+
 StatusObserver = Callable[[str, str, str, str, TaskStatus], Awaitable[None]]
 """Called with (agent_id, sender, task_id, context_id, status) after a hosted agent reports a status."""
 
@@ -102,10 +106,12 @@ class Inbox:
         self.max_delivery_attempts = max_delivery_attempts
         self.max_streams = max_streams
         self.retention_days = retention_days
+        self.live_idle_seconds = LIVE_IDLE_SECONDS
         # shortcut: wakeups and live task channels live in this process; run one hub worker.
         self._wake: dict[str, anyio.Event] = defaultdict(anyio.Event)
         self._live: dict[str, asyncio.Queue[TaskStatusUpdateEvent | TaskArtifactUpdateEvent]] = {}
         self._handlers: list[DefaultRequestHandler] = []
+        self._freeing: set[asyncio.Task[None]] = set()
         self._streams: dict[str, int] = defaultdict(int)
         self.status_observers: list[StatusObserver] = []
 
@@ -246,6 +252,8 @@ class Inbox:
 
     async def aclose(self) -> None:
         """Ends hosted executors on shutdown; their tasks stay stored and later updates go to the store."""
+        for freeing in list(self._freeing):
+            freeing.cancel()
         for handler in self._handlers:
             await handler.aclose()
 
@@ -482,6 +490,7 @@ class Inbox:
             task_store=self._tasks,
             agent_card=directory_placeholder_card(self._directory.hub_url),
             plugins=sequential(ScopePlugin(), _HostedPlugin(self._directory)),
+            interrupted_task_timeout=self.live_idle_seconds,  # frees tasks waiting for input
         )
         self._handlers.append(handler)
         rpc = create_jsonrpc_routes(
@@ -493,6 +502,17 @@ class Inbox:
             Route(f"{HOSTED_PATH}/a2a", endpoint, methods=["POST"]),
             Route(f"{HOSTED_PATH}/a2a/", endpoint, methods=["POST"]),
         ]
+
+    async def _free(self, task_id: str) -> None:
+        """Frees the SDK's copy of a task whose executor went idle, unless a new message revived it."""
+        await anyio.sleep(1)  # lets the SDK store what the executor handed it last
+        # shortcut: a reply landing in that second can be dropped (the sender sees an error and retries).
+        if task_id in self._live:
+            return
+        for handler in self._handlers:
+            active = await handler._active_task_registry.get(task_id)
+            if active is not None:
+                await active.aclose()
 
     async def _card(self, request: Request) -> Response:
         card = await self._directory.card(request.path_params["agent_id"])
@@ -589,7 +609,16 @@ class HostedExecutor(AgentExecutor):
                     TaskState.TASK_STATE_WORKING
                 )
             while True:
-                event = await channel.get()
+                try:
+                    event = await asyncio.wait_for(channel.get(), self._inbox.live_idle_seconds)
+                except TimeoutError:
+                    self._inbox._live.pop(task.id, None)
+                    while not channel.empty():  # put just as the wait ran out
+                        await event_queue.enqueue_event(channel.get_nowait())
+                    freeing = asyncio.create_task(self._inbox._free(task.id))
+                    self._inbox._freeing.add(freeing)  # held so it is not garbage-collected mid-run
+                    freeing.add_done_callback(self._inbox._freeing.discard)
+                    return
                 await event_queue.enqueue_event(event)
                 if isinstance(event, TaskStatusUpdateEvent) and event.status.state in STOP_STATES:
                     return
