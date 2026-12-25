@@ -21,6 +21,7 @@ from a2a_protocol.cli import doctor, permission, setup
 from a2a_protocol.client import DEFAULT_CONFIG, DEFAULT_KEY, ClientConfig, HubClient, parse_invite
 from a2a_protocol.completion import SHELLS
 from a2a_protocol.completion import script as completion_script
+from a2a_protocol.notes import save_note
 
 Command = Callable[[HubClient, argparse.Namespace], Awaitable[Any]]
 
@@ -223,7 +224,7 @@ async def _hook(c: HubClient, a: argparse.Namespace) -> Any:
         verdict = await permission.decide(c, a.agent, event, a.timeout)
         if a.agent == "claude" and verdict and verdict[0] == "allow" and verdict[1]:
             # Claude Code takes no message with an allow; PostToolUse hands the note over after the tool
-            permission.save_note(str(event.get("session_id", "")), verdict[1])
+            save_note(str(event.get("session_id", "")), verdict[1])
         if out := permission.render(a.agent, verdict):
             print(out)
         return None
@@ -639,12 +640,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.run is _hook and os.environ.get("A2A_WORKER"):
         return 0  # a worker's own Claude run must not read the inbox the worker is serving
-    if args.run is _hook and args.kind is None and args.event == "PostToolUse":
-        # runs after every tool call, so it reads one local file and never the hub
-        event = json.loads(sys.stdin.read() or "{}")
-        if out := permission.take_note(str(event.get("session_id", ""))):
-            print(out)
-        return 0
 
     async def go() -> Any:
         config = ClientConfig.load(Path(args.config).expanduser())

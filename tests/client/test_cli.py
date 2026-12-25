@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from a2a_protocol.cli import main
-from a2a_protocol.cli.permission import save_note
+from a2a_protocol.notes import main as entry
+from a2a_protocol.notes import save_note
 
 
 def test_hook_is_silent_inside_a_worker_run(
@@ -92,7 +93,7 @@ def test_a_note_on_an_approval_reaches_claude_after_the_tool_runs(
     outputs = []
     for _ in range(2):
         monkeypatch.setattr("sys.stdin", io.StringIO(event))
-        main(["--config", str(tmp_path / "missing.yaml"), "hook", "--event", "PostToolUse"])
+        entry(["hook", "--event", "PostToolUse"])
         outputs.append(capsys.readouterr().out)
 
     context = json.loads(outputs[0])["hookSpecificOutput"]

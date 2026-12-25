@@ -13,7 +13,6 @@ import re
 import shlex
 import time
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 from typing import Any
 
 import anyio
@@ -248,30 +247,6 @@ async def decide(
         "deny",
         f"The owner is away and nobody answered on the phone within {minutes} minutes. Stop here and report.",
     )
-
-
-def _note_file(session_id: str) -> Path:
-    name = hashlib.sha256(session_id.encode()).hexdigest()[:16]
-    return Path("~/.a2a/state/notes").expanduser() / name
-
-
-def save_note(session_id: str, note: str) -> None:
-    """Keeps the owner's note on an approval until the agent's next PostToolUse hook."""
-    path = _note_file(session_id)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    path.write_text(note)
-
-
-def take_note(session_id: str) -> str:
-    """The PostToolUse hook's stdout: the saved note as context for Claude, once; empty if none."""
-    path = _note_file(session_id)
-    try:
-        note = path.read_text()
-        path.unlink()
-    except OSError:
-        return ""
-    context = f"The owner approved that on their phone with a note: {note}"
-    return json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": context}})
 
 
 def render(agent: str, verdict: Verdict) -> str:

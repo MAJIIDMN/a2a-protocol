@@ -52,7 +52,7 @@ dev = [
 ]
 
 [project.scripts]
-a2a = "a2a_protocol.cli:main"
+a2a = "a2a_protocol.notes:main"
 a2a-hub = "a2a_protocol.cli:hub_main"
 # Named like the package, so `uvx a2a-hub-protocol` starts the MCP bridge.
 a2a-hub-protocol = "a2a_protocol.mcp:main"
