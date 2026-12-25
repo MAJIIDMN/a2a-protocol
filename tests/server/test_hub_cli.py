@@ -91,3 +91,15 @@ def test_settings_default_to_a_data_folder(tmp_path: Path) -> None:
 def test_settings_need_the_hub_url() -> None:
     with pytest.raises(SystemExit, match="A2A_HUB_URL"):
         Settings.from_env({})
+
+
+def test_a_sqlite_hub_lets_readers_through_while_a_write_runs(
+    settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Without WAL, every token check (a read) fails with "database is locked" under steady writes.
+    import sqlite3
+
+    admin(settings, capsys, "init")
+    path = settings.database_url.removeprefix("sqlite+aiosqlite:///")
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

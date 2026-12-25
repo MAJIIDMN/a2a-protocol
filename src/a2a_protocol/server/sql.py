@@ -395,6 +395,10 @@ def _alembic_config(connection: sa.Connection) -> Config:
 async def migrate(engine: AsyncEngine, revision: str = "head", *, downgrade: bool = False) -> None:
     """Bring the hub tables to `revision`; with downgrade=True, roll back to it."""
     step = command.downgrade if downgrade else command.upgrade
+    if engine.dialect.name == "sqlite":
+        # Stored in the file: readers no longer wait for a writer (token checks failed under load).
+        async with engine.connect() as conn:
+            await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
     async with engine.begin() as conn:
         await conn.run_sync(lambda connection: step(_alembic_config(connection), revision))
 

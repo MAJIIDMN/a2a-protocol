@@ -470,7 +470,7 @@ security model.
 - [x] M30-M32: away mode, permission hooks for six agents, `a2a_ask_approval`, v0.7.0
 - [x] M33-M34: tasks, task notifications, notification buttons and away mode on the phone; ACP worker runner, v0.8.0; mode fix for ACP agents, v0.8.1; grants no longer cover chained shell commands, v0.8.2; a worker fails a broken task instead of stopping and revoking a device ends its grants, v0.8.3
 - [x] M35: a device-issued invite waits for another device's approval, polls no longer park items, schedule times need a zone, v0.9.0; invites can be revoked and a new device is approved only in the app, v0.10.0; owner notes reach ACP agents, git grants no longer cover git -c, keys of two types both work, v0.11.0
-- [x] M36: an MCP tool for every command, with read-only and destructive hints; the owner's approval note reaches Claude Code, OpenCode, Antigravity and Hermes; a hung CI test fails after two minutes, v0.12.0; malformed requests get an error instead of a 500, MCP tools return the hub's error text, tasks nobody ends no longer hold memory, v0.12.1
+- [x] M36: an MCP tool for every command, with read-only and destructive hints; the owner's approval note reaches Claude Code, OpenCode, Antigravity and Hermes; a hung CI test fails after two minutes, v0.12.0; malformed requests get an error instead of a 500, MCP tools return the hub's error text, tasks nobody ends no longer hold memory, SQLite hubs run in WAL mode, v0.12.1
 
 Next: idle-based away, and trying the Codex, Qwen Code and Hermes hooks
 with the real agents; then an owner key that stays on your phone and signs every device, and
