@@ -116,7 +116,9 @@ instead of waiting in a window nobody watches. The phone offers Once, This sessi
 
 A grant for `bash.ls` covers `ls` with any arguments, and nothing chained to it. A command with
 `;`, `&&`, `|`, a redirect, `$(...)`, a comment, an unquoted newline or a leading `VAR=value`, and one
-that starts another program (`bash -c`, `sudo`, `env`, `xargs`, `ssh`, `find -exec`), gets the action `shell.compound.HASH`, so This session and Always cover only that exact command.
+that starts another program (`bash -c`, `sudo`, `env`, `xargs`, `ssh`, `find -exec`, and `git` with
+options before its subcommand or with `-c`, `--config`, `--upload-pack`, `--receive-pack`, `--exec`),
+gets the action `shell.compound.HASH`, so This session and Always cover only that exact command.
 Programs outside the system `bin` folders keep their path: `/tmp/ls` is `bash./tmp/ls`. A grant for an
 interpreter or a build tool, such as `bash.python` or `bash.npm`, still lets it run any code.
 

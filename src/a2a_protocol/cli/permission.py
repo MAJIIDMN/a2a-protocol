@@ -60,6 +60,8 @@ LAUNCHERS = {
     "setsid", "stdbuf", "flock", "watch", "script", "strace", "chroot", "ssh",
 }  # fmt: skip
 FIND_ACTIONS = {"-exec", "-execdir", "-ok", "-okdir", "-delete"}
+# git options that set config or name a program to run, so `git.push` would cover any command.
+GIT_RUNS = ("-c", "--config", "--upload-pack", "--receive-pack", "--exec")
 MAX_ACTION = 200  # the hub refuses longer names
 MAX_SUMMARY = 500
 POLL_SECONDS = 2.0
@@ -111,7 +113,13 @@ def action_for(tool: str, tool_input: dict[str, Any]) -> str:
         words = shlex.split(command) if SIMPLE_COMMAND.fullmatch(command) else []
         first = SYSTEM_PATH.sub("", words[0]) if words else ""
         action = f"bash.{first}"
-        if first == "git" and len(words) > 1 and not words[1].startswith("-"):
+        git_runs = first == "git" and (
+            len(words) < 2
+            or words[1].startswith("-")  # global options (-c, -C, --exec-path) come before the subcommand
+            or any(w == o or w.startswith(o + "=") for w in words for o in GIT_RUNS)
+            or (words[1] == "clone" and "-u" in words)
+        )
+        if first == "git" and not git_runs:
             action = f"git.{words[1]}"
         if (
             not first
@@ -119,6 +127,7 @@ def action_for(tool: str, tool_input: dict[str, Any]) -> str:
             or "$" in first
             or first.rsplit("/", 1)[-1] in LAUNCHERS
             or (first == "find" and FIND_ACTIONS.intersection(words))
+            or git_runs
             or len(action) > MAX_ACTION
         ):
             # It can run more than its first word says, so a grant covers this exact text only.

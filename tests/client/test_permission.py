@@ -20,7 +20,7 @@ PUSH = {"tool_name": "Bash", "tool_input": {"command": "git push origin main"}, 
 def test_action_names() -> None:
     assert action_for("Bash", {"command": "git push origin main"}) == "git.push"
     assert action_for("Bash", {"command": "/usr/bin/rm -rf build"}) == "bash.rm"
-    assert action_for("Bash", {"command": "git -C x status"}) == "bash.git"
+    assert action_for("Bash", {"command": "git push -u origin main"}) == "git.push"
     assert action_for("Write", {"file_path": "a.py"}) == "file.write"
     assert action_for("apply_patch", {}) == "file.write"
     assert action_for("mcp__github__create_issue", {}) == "mcp.github.create_issue"
@@ -52,6 +52,14 @@ def test_action_names() -> None:
         "! rm -rf x",
         "find . -exec rm {} +",
         "find . -delete",
+        "git -c alias.x=!rm\\ -rf\\ ~ x",  # a config value before the subcommand can name a program
+        "git -C x status",
+        "git --exec-path=/tmp/evil status",
+        "git push --receive-pack='rm -rf ~' origin",
+        "git fetch --upload-pack=/tmp/evil origin",
+        "git clone -c core.sshCommand=/tmp/evil git@host:x",
+        "git clone --config=core.sshCommand=/tmp/evil git@host:x",
+        "git clone -u /tmp/evil git@host:x",  # -u is clone's --upload-pack
         "/opt/" + "x" * 200 + "/ls",  # longer than the 200 characters the hub takes
     ],
 )
