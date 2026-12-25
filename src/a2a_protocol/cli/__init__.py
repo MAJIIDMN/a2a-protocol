@@ -16,6 +16,7 @@ import anyio
 import httpx
 import yaml
 
+from a2a_protocol import __version__
 from a2a_protocol.auth import AgentKey
 from a2a_protocol.cli import doctor, permission, setup
 from a2a_protocol.client import DEFAULT_CONFIG, DEFAULT_KEY, ClientConfig, HubClient, parse_invite
@@ -329,6 +330,7 @@ async def _enroll(a: argparse.Namespace) -> Any:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="a2a", description="Talk to other devices through an a2a-protocol hub.")
     p.add_argument("--config", default=str(DEFAULT_CONFIG), help="client config (default: %(default)s)")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("enroll", help="register this machine as a device with an invite link or code")

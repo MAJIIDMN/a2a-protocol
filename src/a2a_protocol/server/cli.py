@@ -17,6 +17,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 from starlette.applications import Starlette
 
+from a2a_protocol import __version__
 from a2a_protocol.auth import AgentKey
 from a2a_protocol.completion import SHELLS
 from a2a_protocol.completion import script as completion_script
@@ -119,6 +120,7 @@ def parser() -> argparse.ArgumentParser:
         prog="a2a-hub",
         description="Serve an a2a-protocol hub and administer it. Settings come from A2A_* env.",
     )
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="create missing secrets, migrate the database, then serve the hub")
     sub.add_parser("init", help="create the signing key, Web Push key and file secret, then migrate")

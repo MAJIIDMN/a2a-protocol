@@ -2,12 +2,15 @@ import io
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+import a2a_protocol
 from a2a_protocol.cli import main
 from a2a_protocol.notes import main as entry
 from a2a_protocol.notes import save_note
+from a2a_protocol.server import cli as hub_cli
 
 
 def test_hook_is_silent_inside_a_worker_run(
@@ -129,3 +132,11 @@ def test_the_post_tool_use_hook_never_fails_on_odd_input(
 
     assert entry(["hook", "--event", "PostToolUse"]) == 0
     assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("entry", [main, hub_cli.main])
+def test_both_clis_print_the_installed_version(entry: Any, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as done:
+        entry(["--version"])
+    assert done.value.code == 0
+    assert capsys.readouterr().out.split()[-1] == a2a_protocol.__version__

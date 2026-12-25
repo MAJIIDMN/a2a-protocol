@@ -20,6 +20,7 @@ and the MCP tools a coding agent gets from `a2a mcp`. Each command also prints i
 - Output is JSON, so `jq` picks fields: `a2a session create website | jq -r .link`.
 - `--config FILE` (before the command) reads another client config; the default is
   `~/.a2a/config.yaml`, or `A2A_CONFIG`.
+- `a2a --version` and `a2a-hub --version` print the installed version.
 - A command fails with exit code 1 and a line starting with `a2a:` that says why.
 
 ## Set up a device
