@@ -1,5 +1,6 @@
 // Shows the hub's push notes and opens the approval app when one is tapped. On Android and desktop
-// an approval note carries Approve once and Deny buttons, answered here with the device key.
+// an approval note carries Approve once and Deny buttons, answered here with the device key, unless
+// the hub says the request needs the app (a new device).
 "use strict";
 
 importScripts("/hub.js");
@@ -13,7 +14,7 @@ self.addEventListener("push", (event) => {
       tag: note.requestId || note.taskId || "a2a",
       icon: "/icon.svg",
       data: { url: note.url || "/app", requestId: approval ? note.requestId : null },
-      actions: approval
+      actions: approval && note.buttons !== false
         ? [
             { action: "approve", title: "Approve once" },
             { action: "reject", title: "Deny" },

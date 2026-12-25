@@ -218,6 +218,8 @@ class Push:
         note = {
             "type": "approval",
             "requestId": request.get("requestId"),
+            # A new device is answered on the /app screen, never by a tap on a notification button.
+            "buttons": action != "device.add",
             "title": f"Approve {action}?",
             "body": f"{request.get('summary', action)} ({request.get('requestedByName', device_id)}, "
             f"{request.get('sessionName', '')})",

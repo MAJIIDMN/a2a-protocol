@@ -79,7 +79,19 @@ async def test_the_owners_other_browsers_get_an_encrypted_push_for_an_approval_r
     assert key == vapid_key and claims["sub"] == "https://hub.test"
     assert request.headers["content-encoding"] == "aes128gcm" and int(request.headers["ttl"]) > 0
     assert note["requestId"] == "r1" and "git.push" in note["title"] and note["url"] == "/app"
-    assert "Push 2 commits" in note["body"]
+    assert "Push 2 commits" in note["body"] and note["buttons"] is True
+
+
+async def test_a_new_device_request_has_no_buttons_so_it_is_answered_in_the_app(env: Env) -> None:
+    sent = push_service(env)
+    phone, laptop = await env.agent("phone"), await env.agent("laptop")
+    browser = Browser("https://push.example/send/phone")
+    await env.call(phone, "push/Subscribe", browser.subscription)
+
+    await env.call(laptop, "device/IssueEnrollmentCode")
+    note = browser.read(sent[0].content)
+
+    assert "device.add" in note["title"] and note["buttons"] is False
 
 
 async def test_each_push_send_is_logged_without_the_endpoint(

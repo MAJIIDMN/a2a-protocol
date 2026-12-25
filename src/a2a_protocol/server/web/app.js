@@ -22,6 +22,7 @@ async function enroll(code, label) {
   if (!response.ok) {
     const why = {
       invalid_code: "This invite link was used already or has expired. Make a new one with a2a device add.",
+      code_not_approved: "This invite waits for approval: approve its device.add request on another of your devices, then try again.",
       name_taken: "You already have a device with that name. Pick another.",
       invalid_label: "Use lowercase letters, digits and hyphens for the name.",
     };
