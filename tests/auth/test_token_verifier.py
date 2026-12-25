@@ -179,3 +179,57 @@ async def test_garbage_is_rejected(verifier: TokenVerifier) -> None:
         await verifier.verify("not-a-jwt")
 
     assert exc.value.status == 401
+
+
+def hub_token(hub_key: AgentKey, clock: FakeClock, **drop_or_set: object) -> str:
+    claims: dict[str, object] = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": AGENT,
+        "iat": int(clock.now),
+        "exp": int(clock.now) + 60,
+        "jti": "j9",
+        "scope": "",
+    }
+    claims.update(drop_or_set)
+    claims = {k: v for k, v in claims.items() if v is not None}
+    return jwt.encode(
+        claims, hub_key.private_key, algorithm="EdDSA", headers={"kid": hub_key.kid, "typ": "at+jwt"}
+    )
+
+
+@pytest.mark.parametrize("claim", ["exp", "sub", "jti"])
+async def test_an_access_token_without_a_required_claim_is_rejected(
+    verifier: TokenVerifier, hub_key: AgentKey, clock: FakeClock, claim: str
+) -> None:
+    assert (await verifier.verify(hub_token(hub_key, clock))).agent_id == AGENT
+
+    with pytest.raises(AuthError, match="invalid_token"):
+        await verifier.verify(hub_token(hub_key, clock, **{claim: None}))
+
+
+async def test_a_token_without_iat_counts_as_issued_before_an_agent_revocation(
+    verifier: TokenVerifier, hub_key: AgentKey, revocations: InMemoryRevocationList, clock: FakeClock
+) -> None:
+    token = hub_token(hub_key, clock, iat=None)
+    assert (await verifier.verify(token)).agent_id == AGENT
+
+    await revocations.revoke_agent(AGENT)
+
+    with pytest.raises(AuthError, match="invalid_token"):
+        await verifier.verify(token)
+
+
+async def test_an_access_token_in_another_algorithm_is_rejected(
+    verifier: TokenVerifier, hub_key: AgentKey, clock: FakeClock
+) -> None:
+    claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": AGENT, "exp": int(clock.now) + 60, "jti": "j8"}
+    token = jwt.encode(
+        claims,
+        "a-shared-secret-of-thirty-two-bytes!",
+        algorithm="HS256",
+        headers={"kid": hub_key.kid, "typ": "at+jwt"},
+    )
+
+    with pytest.raises(AuthError, match="invalid_token"):
+        await verifier.verify(token)
