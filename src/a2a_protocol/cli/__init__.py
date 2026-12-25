@@ -156,6 +156,10 @@ async def _approvals(c: HubClient, a: argparse.Namespace) -> Any:
     return await c.call("approval/List", {"state": a.state})
 
 
+async def _revoke_code(c: HubClient, a: argparse.Namespace) -> Any:
+    return await c.call("device/RevokeEnrollmentCode", {"requestId": a.request_id})
+
+
 async def _decide(c: HubClient, a: argparse.Namespace) -> Any:
     return await c.call(
         "approval/Decide", {"requestId": a.request_id, "decision": a.decision, "note": a.note}
@@ -362,6 +366,9 @@ def parser() -> argparse.ArgumentParser:
     dev.add_parser("add", help="issue a one-time invite link for a new device").set_defaults(
         run=linked(rpc("device/IssueEnrollmentCode"), "enroll")
     )
+    s = dev.add_parser("revoke", help="end an unused invite from a2a device add, approved or not")
+    s.add_argument("request_id", help="requestId printed by a2a device add")
+    s.set_defaults(run=_revoke_code)
     s = dev.add_parser("list", help="your owner's devices")
     s.add_argument("--all", dest="include_disabled", action="store_const", const=True, help="disabled too")
     s.set_defaults(run=rpc("device/List", includeDisabled="include_disabled"))

@@ -155,6 +155,11 @@ class Approvals:
             agent_id, agent_id, "", "", request, request_id, time.time() + self.default_expiry_seconds
         )
 
+    async def cancel(self, request_id: str, caller: Caller, note: str) -> None:
+        """Rejects a request the hub raised, if it still waits."""
+        with contextlib.suppress(ExtError):  # already decided or expired
+            await self._settle(request_id, "reject", caller.agent_id, caller.token_id, note)
+
     async def _session_name(self, context_id: str) -> str:
         return (await self._sessions.names([context_id]))[context_id] if context_id else "no session"
 

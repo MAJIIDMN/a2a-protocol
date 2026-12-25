@@ -112,6 +112,29 @@ async def test_a_device_issued_code_works_only_after_another_device_approves(env
     assert await enroll(env, refused["code"], "desk") == (400, {"error": "code_not_approved"})
 
 
+async def test_a_device_revokes_an_unused_invite_approved_or_not(env: Env) -> None:
+    _, code = await env.hub.devices.create_owner("majiid")
+    _, budi_code = await env.hub.devices.create_owner("budi")
+    laptop = await enrolled(env, code, "laptop")
+    phone = await enrolled(env, await admin_code(env, "majiid"), "phone")
+    budi = await enrolled(env, budi_code, "laptop")
+    approved = await env.call(laptop, "device/IssueEnrollmentCode")
+    await env.call(phone, "approval/Decide", {"requestId": approved["requestId"], "decision": "approve"})
+    pending = await env.call(laptop, "device/IssueEnrollmentCode")
+
+    with pytest.raises(RpcError) as foreign:
+        await env.call(budi, "device/RevokeEnrollmentCode", {"requestId": approved["requestId"]})
+    first = await env.call(phone, "device/RevokeEnrollmentCode", {"requestId": approved["requestId"]})
+    second = await env.call(laptop, "device/RevokeEnrollmentCode", {"requestId": pending["requestId"]})
+    asked = await env.call(phone, "approval/Get", {"requestId": pending["requestId"]})
+
+    assert foreign.value.code == 4263
+    assert first == second == {"revoked": True}
+    assert asked["state"] == "rejected"
+    assert await enroll(env, approved["code"], "vps") == (400, {"error": "invalid_code"})
+    assert await enroll(env, pending["code"], "desk") == (400, {"error": "invalid_code"})
+
+
 async def test_enrolled_device_adds_another_and_owners_stay_apart(env: Env) -> None:
     _, code = await env.hub.devices.create_owner("majiid")
     _, budi_code = await env.hub.devices.create_owner("budi")

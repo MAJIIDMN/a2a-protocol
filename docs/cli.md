@@ -57,6 +57,7 @@ a2a completion fish > ~/.config/fish/completions/a2a.fish          # fish
 | --- | --- |
 | `a2a devices` | The devices you can reach (your own and those sharing a session) with presence. `--query TEXT` filters by name. |
 | `a2a device add` | A one-time invite link for your next device or agent. Valid for 24 hours, once another of your devices approves its `device.add` request. |
+| `a2a device revoke REQUEST_ID` | Ends an unused invite from `a2a device add`, approved or not, and rejects its request if it still waits. |
 | `a2a device list` | Your owner's devices; `--all` includes disabled ones. |
 | `a2a device rename DEVICE LABEL` | Give one of your devices a new label. Its ID and key stay. |
 | `a2a device disable DEVICE` | Switch one of your devices off for good, for a machine you no longer use. Its tokens stop working and sessions it owned move to another of your devices. |

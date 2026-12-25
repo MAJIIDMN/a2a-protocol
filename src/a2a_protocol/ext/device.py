@@ -315,6 +315,24 @@ class Devices:
         )
         return {"code": code, "expiresAt": rfc3339(expires_at), "requestId": request_id, "state": "pending"}
 
+    async def _revoke_code(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
+        """Ends an unused code a device issued, approved or not, and rejects its request if pending."""
+        request_id = str(params.get("requestId", ""))
+        mine = (
+            enrollment_codes.c.approval_id == request_id,
+            enrollment_codes.c.owner_id == await self._mine(caller),
+        )
+        async with self.engine.begin() as conn:
+            if (await conn.execute(enrollment_codes.select().where(*mine))).first() is None:
+                raise ExtError(4263, 404, "no invite of yours has this requestId")
+            ended = await conn.execute(
+                enrollment_codes.update()
+                .where(*mine, enrollment_codes.c.used_at.is_(None))
+                .values(expires_at=0)
+            )
+        await self.approvals.cancel(request_id, caller, "invite revoked")
+        return {"revoked": ended.rowcount == 1}
+
     async def _list(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         ids = await self._own_devices(await self._mine(caller), bool(params.get("includeDisabled", False)))
         return {"devices": [await self.device(i) for i in ids]}
@@ -382,6 +400,7 @@ class Devices:
             params={"enrollmentCodeTtlSeconds": CODE_TTL},
             methods=[
                 Method("device/IssueEnrollmentCode", self._issue, scope=TASKS_SEND),
+                Method("device/RevokeEnrollmentCode", self._revoke_code, scope=TASKS_SEND),
                 Method("device/List", self._list, scope=TASKS_SEND),
                 Method("device/Rename", self._rename, scope=TASKS_SEND),
                 Method("device/Disable", self._disable, scope=TASKS_SEND),
