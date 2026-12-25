@@ -294,7 +294,9 @@ Your phone can be that device, with no app to install:
 From then on the hub pushes a notification when one of your agents asks for an approval; tapping
 it opens the list at `https://HUB/app`. Answer **Once**, **This session** (a grant for that device
 and action for 12 hours), **Always** (a grant until `a2a grant revoke`) or **Deny**, with an
-optional note. The
+optional note. The note reaches the agent whether you approve or deny: Claude Code gets it right
+after the approved tool runs (a `PostToolUse` hook that `a2a setup claude` adds), OpenCode,
+Antigravity and Hermes in the hook's answer, an ACP worker as its next turn. The
 notification travels through the browser's own push service, encrypted for the phone, so no
 third-party account is involved. The phone is an ordinary device: `a2a device list` shows it and
 `a2a device disable alice.phone` cuts it off. On Android and desktop browsers the notification

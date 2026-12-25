@@ -1,8 +1,11 @@
+import io
+import json
 from pathlib import Path
 
 import pytest
 
 from a2a_protocol.cli import main
+from a2a_protocol.cli.permission import save_note
 
 
 def test_hook_is_silent_inside_a_worker_run(
@@ -76,3 +79,23 @@ def test_a_network_error_without_a_message_is_named(
     code = main(["--config", str(tmp_path / "c.yaml"), "devices"])
 
     assert code == 1 and "ReadTimeout" in capsys.readouterr().err
+
+
+def test_a_note_on_an_approval_reaches_claude_after_the_tool_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Claude Code's PermissionRequest hook cannot add context on allow, so PostToolUse does."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    save_note("s1", "push to staging")
+    event = json.dumps({"session_id": "s1", "hook_event_name": "PostToolUse"})
+
+    outputs = []
+    for _ in range(2):
+        monkeypatch.setattr("sys.stdin", io.StringIO(event))
+        main(["--config", str(tmp_path / "missing.yaml"), "hook", "--event", "PostToolUse"])
+        outputs.append(capsys.readouterr().out)
+
+    context = json.loads(outputs[0])["hookSpecificOutput"]
+    assert context["hookEventName"] == "PostToolUse"
+    assert "push to staging" in context["additionalContext"]
+    assert outputs[1] == ""  # given once

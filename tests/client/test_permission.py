@@ -213,6 +213,18 @@ async def test_a_rejection_carries_the_owners_note(env: Env) -> None:
     assert verdict == ("deny", "The owner rejected this on their phone: not on main")
 
 
+async def test_an_approval_carries_the_owners_note(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    await env.call(phone, "approval/SetAway", {"away": True})
+
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(phone_answers, env, phone, {"decision": "approve", "note": "push to staging"})
+        verdict = await decide(client, "claude", PUSH, 60, no_wait)
+
+    assert verdict == ("allow", "push to staging")
+    assert json.loads(render("opencode", verdict))["message"] == "push to staging"
+
+
 async def test_no_answer_in_time_denies(env: Env) -> None:
     client, phone, _ = await hub(env)
     await env.call(phone, "approval/SetAway", {"away": True})

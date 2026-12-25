@@ -57,6 +57,9 @@ def test_claude_gets_the_mcp_server_and_hooks_once(home: Path) -> None:
     ]
     assert f"claude mcp add --scope user a2a -- {home}/bin/a2a mcp" in calls
     assert (home / ".claude" / "settings.json.bak").exists()
+    assert [h["hooks"][0]["command"] for h in data["hooks"]["PostToolUse"]] == [
+        f"{home}/bin/a2a hook --event PostToolUse"
+    ]
     assert data["hooks"]["PermissionRequest"] == [
         {
             "hooks": [

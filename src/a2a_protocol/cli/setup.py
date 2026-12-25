@@ -157,7 +157,7 @@ def _claude(a2a: list[str], env: dict[str, str]) -> list[Step]:
         _run("claude", "mcp", "remove", "--scope", "user", "a2a", check=False)
         _run("claude", "mcp", "add", "--scope", "user", *flags, "a2a", "--", *a2a, "mcp")
 
-    events = _hooks(a2a, env, "claude", ("SessionStart", "UserPromptSubmit"))
+    events = _hooks(a2a, env, "claude", ("SessionStart", "UserPromptSubmit", "PostToolUse"))
     return [
         ("add the a2a MCP server with `claude mcp add --scope user`", mcp),
         (f"add the A2A hooks (inbox, permission) to {settings}", lambda: set_hooks(settings, events)),
