@@ -11,6 +11,8 @@ import anyio
 import httpx
 import pytest
 import uvicorn
+from mcp.client.client import Client
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from a2a_protocol.auth import AgentKey
@@ -343,7 +345,6 @@ async def test_enroll_join_claim_grant_and_revoke_through_the_cli(
 
 
 async def test_an_open_mcp_session_keeps_the_device_online(live: Live) -> None:
-    from mcp.client.client import Client
 
     a, b = await live.client("laptop.a"), await live.client("vps.b")
 
@@ -370,3 +371,79 @@ async def test_whoami_tells_a_harness_without_hooks_what_waits(live: Live) -> No
 
     assert seen is not None and seen["pendingApprovals"] == 0
     assert [w["pending"] for w in seen["waiting"]] == [2]
+
+
+async def test_every_mcp_tool_runs_against_a_real_hub(live: Live) -> None:
+    """Each tool once with sensible arguments: a wrong method name or parameter key in a thin
+    wrapper shows up here as a crash instead of a hub error the agent can read."""
+    a = await live.client("laptop.a")
+    await live.client("vps.b")
+    mcp = create_server(lambda: a)
+    called: set[str] = set()
+
+    async def call(name: str, args: dict | None = None) -> Any:  # type: ignore[type-arg]
+        called.add(name)
+        try:
+            return (await mcp.call_tool(name, args or {})).structured_content
+        except ToolError as e:  # a hub error the agent can read is fine; a crash in the wrapper is not
+            assert not isinstance(e, UnexpectedToolError), (name, repr(e.__cause__))
+            return None
+
+    (live.tmp / "n.txt").write_text("hi")
+    await call("a2a_whoami")
+    await call("a2a_devices", {"query": "vps"})
+    await call("a2a_session_list", {"include_archived": True})
+    await call("a2a_session_show")
+    await call("a2a_session_members")
+    created = await call("a2a_session_create", {"slug": "mcp-all"})
+    code = await call("a2a_session_code", {"session": "tester/mcp-all", "rotate": True})
+    await call("a2a_session_rename", {"session": "tester/mcp-all", "slug": "mcp-all-2"})
+    await call("a2a_session_archive", {"session": "tester/mcp-all-2"})
+    await call("a2a_session_archive", {"session": "tester/mcp-all-2", "restore": True})
+    await call("a2a_session_join", {"code": "join_nope"})
+    await call("a2a_session_use", {"session": live.session})
+    await call("a2a_device_list", {"include_disabled": True})
+    invite = await call("a2a_device_invite")
+    await call("a2a_device_invite_revoke", {"request_id": invite["requestId"]})
+    await call("a2a_device_rename", {"device": "laptop.a", "label": "laptop-a"})
+    await call("a2a_upload", {"path": str(live.tmp / "n.txt"), "media_type": "text/plain"})
+    await call("a2a_budget")
+    await call("a2a_budget_set", {"device": "vps.b", "units_per_day": 5})
+    schedule = await call("a2a_schedule_create", {"to": "vps.b", "text": "hi", "interval_seconds": 3600})
+    await call("a2a_schedules", {"include_ended": True})
+    await call("a2a_schedule_delete", {"schedule_id": (schedule or {}).get("scheduleId", "sch_nope")})
+    sent = await call("a2a_send", {"to": "vps.b", "text": "ping"})
+    task_id = (sent or {}).get("id", "t_nope")
+    await call("a2a_task", {"to": "vps.b", "task_id": task_id})
+    items = await call("a2a_inbox", {"limit": 5})
+    await call("a2a_ack", {"item_ids": [i["itemId"] for i in (items or {}).get("items", [])] or ["itm_nope"]})
+    await call("a2a_reply", {"task_id": task_id, "text": "pong"})
+    await call("a2a_presence", {"status": "busy", "note": "testing"})
+    await call("a2a_approvals", {"state": "pending"})
+    await call("a2a_decide", {"request_id": "apr_nope", "decision": "reject", "note": "no"})
+    await call("a2a_away", {"state": "status"})
+    await call("a2a_ask_approval", {"action": "git.push", "summary": "push", "wait_seconds": 1})
+    grant = await call("a2a_grant", {"device": "vps.b", "action": "git.status", "expires_in_seconds": 60})
+    await call("a2a_grants", {"history": True})
+    await call("a2a_grant_revoke", {"grant_id": (grant or {}).get("grantId", "grt_nope")})
+    saved = await call("a2a_snapshot_save", {"markdown": "# state", "title": "t", "reason": "test"})
+    await call("a2a_snapshot_latest", {"title": "t"})
+    await call("a2a_handoff", {"action": "offer", "to": "vps.b", "summary": "take over",
+                               "snapshot_version": (saved or {}).get("version", 1)})  # fmt: skip
+    await call("a2a_session_transfer", {"device": "vps.b", "session": "tester/mcp-all-2"})
+    await call("a2a_session_revoke", {"device": "vps.b", "session": "tester/mcp-all-2"})
+    await call("a2a_session_leave", {"session": "tester/mcp-all-2"})
+    await call("a2a_device_disable", {"device": "laptop-nope"})
+
+    assert created and code
+    assert called == {t.name for t in await mcp.list_tools()}
+
+
+async def test_a_hub_error_reaches_the_agent_as_text_it_can_act_on(live: Live) -> None:
+    a = await live.client("laptop.a")
+    async with Client(create_server(lambda: a)) as mcp:
+        result = await mcp.call_tool("a2a_session_join", {"code": "join_nope"})
+
+    assert result.is_error
+    text = " ".join(getattr(part, "text", "") for part in result.content)
+    assert text != "Error executing tool a2a_session_join" and "code" in text.lower(), text

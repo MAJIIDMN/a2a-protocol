@@ -4,18 +4,21 @@ file and the session from the folder; no tool takes a device ID to act as."""
 from __future__ import annotations
 
 import contextlib
+import functools
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal
 
 import anyio
+import httpx
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from a2a_protocol.cli import ack_client
 from a2a_protocol.cli.permission import ask_phone, mask, shorten
-from a2a_protocol.client import ClientConfig, HubClient
+from a2a_protocol.client import ClientConfig, HubClient, HubError
 
 OWNER_ONLY = " Call this only when the user asks for it."
 # Hints for harnesses that ask before a tool runs. Every tool talks only to the device's own hub.
@@ -74,7 +77,27 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         lifespan=lifespan,
     )
 
-    @server.tool(annotations=READ)
+    def tool(**options: Any) -> Callable[[Callable[..., Awaitable[Any]]], Any]:
+        """`server.tool`, with hub and file errors handed to the agent as text it can act on; the SDK
+        would replace any other exception with a bare "Error executing tool"."""
+
+        def register(fn: Callable[..., Awaitable[Any]]) -> Any:
+            @functools.wraps(fn)
+            async def run(*args: Any, **kwargs: Any) -> Any:
+                try:
+                    return await fn(*args, **kwargs)
+                except HubError as e:
+                    raise ToolError(f"hub error {e}") from e
+                except httpx.HTTPError as e:
+                    raise ToolError(f"the hub could not be reached ({type(e).__name__}): {e}") from e
+                except OSError as e:
+                    raise ToolError(str(e)) from e
+
+            return server.tool(**options)(run)
+
+        return register
+
+    @tool(annotations=READ)
     async def a2a_whoami() -> dict[str, Any]:
         """Call this when a conversation starts. This device, the current session, every session it is in,
         its presence, inbox items waiting per session and approvals waiting for a decision."""
@@ -94,7 +117,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             "pendingApprovals": len(approvals),
         }
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_devices(query: str = "") -> list[dict[str, Any]]:
         """Devices you can reach (your own and those sharing a session), with presence. Filter by text."""
         entries = (await client().call("directory/List", {"query": query} if query else {}))["entries"]
@@ -103,36 +126,36 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             for e in entries
         ]
 
-    @server.tool(annotations=IDEMPOTENT)
+    @tool(annotations=IDEMPOTENT)
     async def a2a_session_use(session: str) -> dict[str, Any]:
         """Switch the current session (name like `alice/job-hunt`, slug, or ID) for the rest of this chat."""
         view = dict(await client().call("session/Get", {"session": session}))
         client().session = view["sessionId"]
         return view
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def a2a_session_create(slug: str) -> dict[str, Any]:
         """Create a session this device owns. Returns its join code once: give it only to people the user
         names."""
         return dict(client().with_link(await client().call("session/Create", {"slug": slug}), "join"))
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def a2a_session_join(code: str) -> dict[str, Any]:
         """Join a session with a join code or join link (https://HUB/join#CODE) the user gave you."""
         return dict(await client().call("session/Join", {"code": client().join_code(code)}))
 
-    @server.tool(annotations=DESTRUCTIVE)
+    @tool(annotations=DESTRUCTIVE)
     async def a2a_session_leave(session: str = "") -> dict[str, Any]:
         """Leave a session (default: the current one)."""
         return dict(await client().call("session/Leave", {"session": await session_arg(session)}))
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_session_members(session: str = "") -> dict[str, Any]:
         """Who is in a session, their roles and join times; the owner device also sees code expiry and
         revocations."""
         return dict(await client().call("session/Members", {"session": await session_arg(session)}))
 
-    @server.tool(
+    @tool(
         annotations=DESTRUCTIVE,
         description="Show when the join code expires, or make a new one (the old code stops working)."
         + OWNER_ONLY,
@@ -141,7 +164,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         params = {"session": await session_arg(session), "rotate": rotate}
         return dict(client().with_link(await client().call("session/Code", params), "join"))
 
-    @server.tool(
+    @tool(
         annotations=DESTRUCTIVE,
         description="Remove a device from a session and cut it off at once." + OWNER_ONLY,
     )
@@ -149,7 +172,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         params = {"session": await session_arg(session), "device": device}
         return dict(await client().call("session/Revoke", params))
 
-    @server.tool(
+    @tool(
         annotations=DESTRUCTIVE,
         description="Archive a session so nobody can use it, or restore an archived one (give its name)."
         + OWNER_ONLY,
@@ -158,29 +181,29 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         params = {"session": session if restore else await session_arg(session), "restore": restore}
         return dict(await client().call("session/Archive", params))
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_session_list(include_archived: bool = False) -> dict[str, Any]:
         """Sessions this device is in, with its role in each."""
         return dict(await client().call("session/List", {"includeArchived": include_archived}))
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_session_show(session: str = "") -> dict[str, Any]:
         """One session (default: the current one): name, ID, owner device and your role."""
         return dict(await client().call("session/Get", {"session": await session_arg(session)}))
 
-    @server.tool(
+    @tool(
         annotations=IDEMPOTENT, description="Give a session a new slug; its ID and members stay." + OWNER_ONLY
     )
     async def a2a_session_rename(slug: str, session: str = "") -> dict[str, Any]:
         params = {"session": await session_arg(session), "slug": slug}
         return dict(await client().call("session/Rename", params))
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_device_list(include_disabled: bool = False) -> dict[str, Any]:
         """Your owner's devices: IDs, names, labels and whether they are disabled."""
         return dict(await client().call("device/List", {"includeDisabled": include_disabled}))
 
-    @server.tool(
+    @tool(
         annotations=WRITE,
         description="Issue a one-time invite link for a new device of the user. The link works only "
         "after the user approves the request on another device (the phone app); give it only to the "
@@ -189,7 +212,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
     async def a2a_device_invite() -> dict[str, Any]:
         return dict(client().with_link(await client().call("device/IssueEnrollmentCode"), "enroll"))
 
-    @server.tool(
+    @tool(
         annotations=DESTRUCTIVE,
         description="End an unused device invite by the requestId a2a_device_invite returned, approved "
         "or not." + OWNER_ONLY,
@@ -197,14 +220,14 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
     async def a2a_device_invite_revoke(request_id: str) -> dict[str, Any]:
         return dict(await client().call("device/RevokeEnrollmentCode", {"requestId": request_id}))
 
-    @server.tool(
+    @tool(
         annotations=IDEMPOTENT,
         description="Give one of your devices (ID or name) a new label, for example laptop-claude.",
     )
     async def a2a_device_rename(device: str, label: str) -> dict[str, Any]:
         return dict(await client().call("device/Rename", {"device": device, "label": label}))
 
-    @server.tool(
+    @tool(
         annotations=DESTRUCTIVE,
         description="Switch off one of your devices (ID or name) for good; its tokens stop working at "
         "once and it cannot be switched on again." + OWNER_ONLY,
@@ -212,7 +235,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
     async def a2a_device_disable(device: str) -> dict[str, Any]:
         return dict(await client().call("device/Disable", {"device": device}))
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def a2a_upload(
         path: str, media_type: str = "application/octet-stream", session: str = ""
     ) -> dict[str, Any]:
@@ -220,14 +243,14 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         file part to put in a message or artifact."""
         return await client().upload(Path(path).expanduser(), await session_arg(session), media_type)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_budget(device: str = "", session: str = "") -> dict[str, Any]:
         """A device's daily budget in a session (default: this device, current session): limit, used
         today, remaining and when it resets."""
         params = {"session": await session_arg(session), **({"device": device} if device else {})}
         return dict(await client().call("budget/Get", params))
 
-    @server.tool(
+    @tool(
         annotations=IDEMPOTENT,
         description="Set a device's daily budget in a session in units (usually runs); units_per_day < 0 "
         "removes the limit. Only devices of the same owner can set it." + OWNER_ONLY,
@@ -240,7 +263,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         }
         return dict(await client().call("budget/Set", params))
 
-    @server.tool(
+    @tool(
         annotations=WRITE,
         description="Have the hub send a task to a device of the session later: once at `at` (RFC 3339), "
         "every `interval_seconds` (at least 300), or both." + OWNER_ONLY,
@@ -255,7 +278,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             params["at"] = at
         return dict(await client().call("schedule/Create", params))
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_schedules(session: str = "", include_ended: bool = False) -> dict[str, Any]:
         """Schedules this device made or receives, in one session or all."""
         params: dict[str, Any] = {"includeEnded": include_ended}
@@ -263,32 +286,28 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             params["session"] = await session_arg(session)
         return dict(await client().call("schedule/List", params))
 
-    @server.tool(
-        annotations=DESTRUCTIVE, description="Stop a schedule this device made or receives." + OWNER_ONLY
-    )
+    @tool(annotations=DESTRUCTIVE, description="Stop a schedule this device made or receives." + OWNER_ONLY)
     async def a2a_schedule_delete(schedule_id: str) -> dict[str, Any]:
         return dict(await client().call("schedule/Delete", {"scheduleId": schedule_id}))
 
-    @server.tool(
-        annotations=DESTRUCTIVE, description="Make another member device the session's owner." + OWNER_ONLY
-    )
+    @tool(annotations=DESTRUCTIVE, description="Make another member device the session's owner." + OWNER_ONLY)
     async def a2a_session_transfer(device: str, session: str = "") -> dict[str, Any]:
         params = {"session": await session_arg(session), "device": device}
         return dict(await client().call("session/Transfer", params))
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def a2a_send(to: str, text: str, session: str = "", task_id: str = "") -> dict[str, Any]:
         """Send a task to a device (name like `budi.laptop`, label, or ID) in the current session, or in
         `session`. Pass task_id to answer a task waiting for input. Follow the task with a2a_task."""
         task = await client().send(to, text, context_id=session or None, task_id=task_id or None)
         return {"taskId": task["id"], "contextId": task["contextId"], "state": task["status"]["state"]}
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_task(to: str, task_id: str) -> dict[str, Any]:
         """State, messages and artifacts of a task you sent."""
         return await client().get_task(to, task_id)
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_inbox(limit: int = 20, session: str = "") -> list[dict[str, Any]]:
         """Items waiting for this device in every session, or only in `session`: messages, cancels and
         events. Ack them after acting."""
@@ -297,13 +316,13 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             params["sessions"] = [session]
         return list((await client().call("inbox/Poll", params))["items"])
 
-    @server.tool(annotations=IDEMPOTENT)
+    @tool(annotations=IDEMPOTENT)
     async def a2a_ack(item_ids: list[str]) -> dict[str, Any]:
         """Claim inbox items so they are not delivered again. `taken` lists items another window of this
         device already claimed: leave those to it."""
         return dict(await client().call("inbox/Ack", {"itemIds": item_ids, "client": ack_client()}))
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def a2a_reply(
         task_id: str,
         text: str,
@@ -320,7 +339,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         task = await c.update(task_id, status={"state": f"TASK_STATE_{state.upper()}", "message": message})
         return {"taskId": task_id, "state": task["status"]["state"]}
 
-    @server.tool(annotations=IDEMPOTENT)
+    @tool(annotations=IDEMPOTENT)
     async def a2a_presence(
         status: Literal["online", "busy", "away"] = "online", note: str = ""
     ) -> dict[str, Any]:
@@ -328,12 +347,12 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         presence.update(status=status, note=note)
         return dict(await client().call("presence/Heartbeat", presence))
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_approvals(state: Literal["pending", "decided", "expired"] = "pending") -> dict[str, Any]:
         """Approval requests from your devices doing risky work, plus grant suggestions."""
         return dict(await client().call("approval/List", {"state": state}))
 
-    @server.tool(annotations=WRITE, description="Approve or reject a request." + OWNER_ONLY)
+    @tool(annotations=WRITE, description="Approve or reject a request." + OWNER_ONLY)
     async def a2a_decide(
         request_id: str, decision: Literal["approve", "reject"], note: str = ""
     ) -> dict[str, Any]:
@@ -344,7 +363,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             return {"requestId": request_id, "state": result.get("state")}
         return {"taskId": result.get("id"), "state": result.get("status", {}).get("state")}
 
-    @server.tool(
+    @tool(
         annotations=IDEMPOTENT,
         description="Away mode: while on, agents send their permission prompts to the owner's phone. "
         "Read it with state=status; change it only when the user asks.",
@@ -354,7 +373,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             return dict(await client().call("approval/Away"))
         return dict(await client().call("approval/SetAway", {"away": state == "on"}))
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def a2a_ask_approval(action: str, summary: str, wait_seconds: int = 300) -> dict[str, Any]:
         """Before a risky step (push, delete, deploy, spending money), ask the owner. When they are away
         this waits for their phone, up to `wait_seconds` (at most 600); when they are here it says so and
@@ -371,7 +390,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             return {"state": "expired", "message": f"No answer from the phone within {wait} seconds."}
         return {"state": request["state"], "note": (request.get("decision") or {}).get("note", "")}
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_grants(session: str = "", device: str = "", history: bool = False) -> dict[str, Any]:
         """Auto-approve grants on your devices: who may run what without asking, use counts, expiry."""
         params: dict[str, Any] = {"history": history}
@@ -381,7 +400,7 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             params["device"] = device
         return dict(await client().call("approval/Grants", params))
 
-    @server.tool(
+    @tool(
         annotations=WRITE,
         description="Let one of your devices run one action in a session without asking." + OWNER_ONLY,
     )
@@ -393,11 +412,11 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
             params["expiresInSeconds"] = expires_in_seconds
         return dict(await client().call("approval/Grant", params))
 
-    @server.tool(annotations=DESTRUCTIVE, description="Revoke an auto-approve grant." + OWNER_ONLY)
+    @tool(annotations=DESTRUCTIVE, description="Revoke an auto-approve grant." + OWNER_ONLY)
     async def a2a_grant_revoke(grant_id: str) -> dict[str, Any]:
         return dict(await client().call("approval/RevokeGrant", {"grantId": grant_id}))
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def a2a_snapshot_save(
         markdown: str,
         parent_version: int | None = None,
@@ -418,14 +437,14 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
         snap = await client().call("context/Snapshot", params)
         return dict(snap["metadata"]["contextSnapshot"])
 
-    @server.tool(annotations=READ)
+    @tool(annotations=READ)
     async def a2a_snapshot_latest(session: str = "", title: str = "") -> dict[str, Any]:
         """The latest snapshot of the current session, of `session`, or the latest with `title`."""
         params = {"title": title} if title else {"contextId": await session_arg(session)}
         snap = await client().call("context/Latest", params)
         return {**snap["metadata"]["contextSnapshot"], "markdown": snap["parts"][0]["text"]}
 
-    @server.tool(annotations=WRITE)
+    @tool(annotations=WRITE)
     async def a2a_handoff(
         action: Literal["offer", "accept", "decline", "status"],
         to: str = "",
