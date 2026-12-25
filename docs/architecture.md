@@ -116,3 +116,11 @@ admits nobody without a code, and only its admin creates owners.
 - Revoked keys and token ids (`jti`) are rejected at once.
 - Agent Cards are signed, and clients verify the signature before trusting a card.
 - Request bodies are size-limited and validated against the SDK types.
+- A device-issued invite works only after another device of the owner approves its `device.add`
+  request, and no grant can approve that action, so an agent cannot add a device of its own.
+- Limit: agents that run as one OS user can read each other's key files in `~/.a2a/`, so any of
+  them can act as the others, approvals included. Separate OS users, containers or sandboxes
+  close that; the phone, whose key cannot be copied out of the browser, is the only approver
+  that is separate by design.
+- Limit: the hub stores message content in the clear. End-to-end encryption per session (MLS)
+  is planned.

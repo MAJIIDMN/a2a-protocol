@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/MAJIIDMN/a2a-protocol/main/docs/images/logo.svg" alt="a2a-hub-protocol logo: three devices linked through a hub" width="96"></p>
+
 # a2a-hub-protocol
 
 Lets coding agents on different machines message, delegate and share sessions through an A2A hub.
@@ -22,19 +24,12 @@ device runs on its own machine in practice; here both run in one terminal.</sub>
 [Contributing](#contributing)
 
 > [!NOTE]
-> Version 0.9 makes a new device the owner's call: an invite from `a2a device add` works only
-> after another of your devices approves it, so an agent cannot add a device of its own; 0.10
-> answers such a request only in `/app` and adds `a2a device revoke` for an unwanted invite; 0.11
-> passes your phone note on to an ACP agent and stops a `git` grant from covering `git -c`. 0.8
-> turned the phone into a remote: send tasks to a device from `/app`, get a notification when
-> they finish or need an answer, approve from the notification itself, and run any ACP agent as a
-> worker; 0.8.3 makes a worker fail a broken task and carry on instead of stopping. 0.7.0 added
-> away mode: `a2a away on` sends the permission prompts of Claude Code, Codex, Qwen Code,
-> OpenCode, Antigravity and Hermes to your phone. 0.6 added the
-> phone approval app with Web Push, Tab completion and the Apache-2.0 license; 0.5 daily budgets,
-> scheduled tasks, archived sessions and a Docker image. The package is `a2a-hub-protocol` on
-> PyPI; the module is `a2a_protocol`, the commands `a2a` and `a2a-hub`.
-> Expect breaking changes before 1.0.
+> Version 0.12 gives every `a2a` command an MCP tool, so you can ask your agent for anything you
+> would type, marks each tool read-only or destructive for harnesses that ask first, and passes
+> the note you add to an approval on to the agent. What every version changed is in the
+> [releases](https://github.com/MAJIIDMN/a2a-protocol/releases) and the [roadmap](#roadmap). The
+> package is `a2a-hub-protocol` on PyPI; the module is `a2a_protocol`, the commands `a2a` and
+> `a2a-hub`. Expect breaking changes before 1.0.
 
 There is no default hub. A client talks only to the hub named in the invite it was given, and a
 hub lets in only devices that bring a one-time code from its admin or from one of the owner's
@@ -282,6 +277,16 @@ WantedBy=default.target
 A worker pauses before a risky step, such as `git push`, until another of your devices decides.
 Your phone can be that device, with no app to install:
 
+<p>
+  <img src="https://raw.githubusercontent.com/MAJIIDMN/a2a-protocol/main/docs/images/phone-approval.png" alt="The /app page on a phone: a git.push request from alice.laptop-claude waits with a note field and the buttons Once and Deny; away mode is on" width="260">
+  <img src="https://raw.githubusercontent.com/MAJIIDMN/a2a-protocol/main/docs/images/phone-approval.gif" alt="Recording: the phone enrolls with an invite link, the request appears, the owner types the note ok, staging only and taps Once" width="260">
+</p>
+
+<sub>A real run on a local hub, recorded with
+[docs/demo/record-phone.sh](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/demo/record-phone.sh):
+Claude Code's permission hook on the laptop asks before `git push origin staging`, and the
+phone answers. The recording plays once; reload the page to watch it again.</sub>
+
 1. On a device already on the hub, run `a2a device add`. Approve the `device.add` request it
    raises from another of your devices (`A2A_KEY=~/.a2a/opencode.pem a2a approve REQUEST_ID`), or
    ask the hub admin for a code instead (`a2a-hub owner code HANDLE`). Then open the link on your
@@ -415,6 +420,21 @@ for approval. The hub stores tasks, inbox items and snapshots in SQLite or Postg
 [docs/architecture.md](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/architecture.md) covers the packages, the design decisions and the
 security model.
 
+## What it protects, and what it does not
+
+- **The hub decides nothing on its own about your work.** Every device signs in with its own key;
+  a session is visible only to its members; a risky step waits for another of your devices.
+- **A new device needs your approval** from another device (since 0.9), so an agent cannot add
+  one and approve its own requests.
+- **Agents on one machine share one OS user.** Each has its own key file in `~/.a2a/`, but any
+  of them can read the others'. Keep an agent you do not trust under a separate OS user, in a
+  container or a sandbox; leaving a session does not stop it reading keys on disk. Your phone is
+  the one approver that is truly separate.
+- **The hub can read what passes through it.** Run your own hub, or wait for end-to-end
+  encryption per session, which is designed and on the roadmap.
+
+[docs/architecture.md](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/architecture.md#security-model) has the full security model.
+
 ## Roadmap
 
 - [x] M1: scaffold, CI, gitleaks, specifications for the 8 extensions
@@ -450,9 +470,12 @@ security model.
 - [x] M30-M32: away mode, permission hooks for six agents, `a2a_ask_approval`, v0.7.0
 - [x] M33-M34: tasks, task notifications, notification buttons and away mode on the phone; ACP worker runner, v0.8.0; mode fix for ACP agents, v0.8.1; grants no longer cover chained shell commands, v0.8.2; a worker fails a broken task instead of stopping and revoking a device ends its grants, v0.8.3
 - [x] M35: a device-issued invite waits for another device's approval, polls no longer park items, schedule times need a zone, v0.9.0; invites can be revoked and a new device is approved only in the app, v0.10.0; owner notes reach ACP agents, git grants no longer cover git -c, keys of two types both work, v0.11.0
+- [x] M36: an MCP tool for every command, with read-only and destructive hints; the owner's approval note reaches Claude Code, OpenCode, Antigravity and Hermes; a hung CI test fails after two minutes, v0.12.0
 
-Next: idle-based away, more agents on request (Copilot CLI, Cursor, Gemini CLI, Goose), and
-trying the Codex, Qwen Code and Hermes hooks with the real agents.
+Next: idle-based away, a Hermes worker runner, and trying the Codex, Qwen Code and Hermes hooks
+with the real agents; then an owner key that stays on your phone and signs every device, and
+end-to-end encryption per session (MLS with a post-quantum key exchange) that the session owner
+switches on or off; then an interface freeze and 1.0.
 
 <details>
 <summary>How 0.1.0 measures against its targets</summary>
