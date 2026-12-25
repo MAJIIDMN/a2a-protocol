@@ -62,6 +62,29 @@ class ExtError(Exception):
         return error
 
 
+def str_list(params: Mapping[str, Any], key: str) -> list[str]:
+    """`params[key]` as a list of strings (empty when absent); a comma-separated string also works."""
+    value = params.get(key)
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [v for v in value.split(",") if v]
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ExtError(-32602, 400, f"{key} must be a list of strings")
+    return value
+
+
+def _has_nul(value: Any) -> bool:
+    """PostgreSQL text cannot hold U+0000, so a NUL anywhere in params would fail the write."""
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_has_nul(k) or _has_nul(v) for k, v in value.items())
+    if isinstance(value, list):
+        return any(_has_nul(v) for v in value)
+    return False
+
+
 def forbidden(message: str = "forbidden") -> ExtError:
     return ExtError(4003, 403, message)
 
@@ -120,6 +143,9 @@ class ExtensionRouter:
                 body = json.loads(await request.body())
             except ValueError:
                 return await sdk_endpoint(request)
+            except RecursionError:  # the SDK would fail on it too, with a 500
+                error = {"code": -32700, "message": "JSON nested too deeply"}
+                return JSONResponse({"jsonrpc": "2.0", "id": None, "error": error}, 400)
             name = body.get("method") if isinstance(body, dict) else None
             if not isinstance(name, str) or "/" not in name:
                 return await sdk_endpoint(request)
@@ -163,7 +189,7 @@ class ExtensionRouter:
             else:
                 try:
                     params = json.loads(await request.body() or b"{}")
-                except ValueError:
+                except (ValueError, RecursionError):
                     params = None
             if not isinstance(params, dict):
                 return JSONResponse({"error": {"code": -32602, "message": "body must be a JSON object"}}, 400)
@@ -203,6 +229,8 @@ class ExtensionRouter:
         needed = agent_scope(caller.agent_id) if method.scope == SELF else method.scope
         if needed is not None and not caller.has(needed):
             raise ExtError(4003, 403, f"requires scope {needed}")
+        if _has_nul(params):
+            raise ExtError(-32602, 400, "text must not contain NUL characters")
         return await method.handler(caller, params)
 
     def _sse(

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from a2a_protocol.auth.scopes import DIRECTORY_READ
 from a2a_protocol.ext.directory import Directory, rfc3339
-from a2a_protocol.ext.router import SELF, Caller, Event, Extension, ExtError, Method
+from a2a_protocol.ext.router import SELF, Caller, Event, Extension, ExtError, Method, str_list
 from a2a_protocol.server.sql import presence
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/presence/v1"
@@ -126,12 +126,10 @@ class Presence:
         return await self.heartbeat(caller.agent_id, str(params.get("status", "online")), **fields)
 
     async def _get(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        return {"presence": await self._named(caller, list(params.get("devices", [])))}
+        return {"presence": await self._named(caller, str_list(params, "devices"))}
 
     async def _watch(self, caller: Caller, params: dict[str, Any]) -> AsyncIterator[Event]:
-        names = params.get("devices")
-        if isinstance(names, str):
-            names = names.split(",")
+        names = str_list(params, "devices") if params.get("devices") is not None else None
 
         async def events() -> AsyncIterator[Event]:
             seen: dict[str, str] = {}

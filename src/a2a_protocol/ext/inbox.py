@@ -46,7 +46,7 @@ from starlette.routing import BaseRoute, Route
 
 from a2a_protocol.ext.directory import Directory, rfc3339
 from a2a_protocol.ext.presence import Presence
-from a2a_protocol.ext.router import SELF, Caller, Event, Extension, ExtError, Method
+from a2a_protocol.ext.router import SELF, Caller, Event, Extension, ExtError, Method, str_list
 from a2a_protocol.server.scopes import (
     InsufficientScopeError,
     NotInSessionError,
@@ -354,12 +354,7 @@ class Inbox:
         return {"items": [item for _, item in items]}
 
     async def _subscribe(self, caller: Caller, params: dict[str, Any]) -> AsyncIterator[Event]:
-        kinds = params.get("kinds") or list(KINDS)
-        if isinstance(kinds, str):
-            kinds = kinds.split(",")
-        wanted = frozenset(kinds) & KINDS
-        if isinstance(params.get("sessions"), str):
-            params = {**params, "sessions": params["sessions"].split(",")}
+        wanted = frozenset(str_list(params, "kinds") or KINDS) & KINDS
         sessions = await self._sessions(caller, params)
         if self._streams[caller.agent_id] >= self.max_streams:
             raise ExtError(4102, 429, "too many open streams for this agent")
@@ -388,12 +383,12 @@ class Inbox:
         return events()
 
     async def _ack(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
-        item_ids = [str(i) for i in params.get("itemIds", [])]
+        item_ids = str_list(params, "itemIds")
         return await self.ack(caller.agent_id, item_ids, str(params.get("client", ""))[:200])
 
     async def _sessions(self, caller: Caller, params: dict[str, Any]) -> list[str] | None:
         """Session IDs from a `sessions` filter of IDs or names, or None for every session."""
-        names = params.get("sessions")
+        names = str_list(params, "sessions")
         if not names:
             return None
         sessions = self._directory.sessions

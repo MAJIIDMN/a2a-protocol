@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from a2a_protocol.auth.cards import sign_card
 from a2a_protocol.auth.keys import AgentKey
 from a2a_protocol.auth.scopes import ADMIN, DIRECTORY_READ
-from a2a_protocol.ext.router import Caller, Extension, ExtError, Method
+from a2a_protocol.ext.router import Caller, Extension, ExtError, Method, str_list
 from a2a_protocol.server.sql import agents, clients, devices, live_sessions, owners, session_members
 
 URI = "https://github.com/MAJIIDMN/a2a-protocol/ext/directory/v1"
@@ -46,7 +46,7 @@ def page_bounds(params: dict[str, Any]) -> tuple[int, int]:
     try:
         size = int(params.get("pageSize", MAX_PAGE))
         token = params.get("pageToken")
-        offset = int(base64.urlsafe_b64decode(token.encode()).decode()) if token else 0
+        offset = int(base64.urlsafe_b64decode(str(token).encode()).decode()) if token else 0
     except (ValueError, TypeError, UnicodeDecodeError) as e:
         raise ExtError(4121, 400, "bad page token or page size") from e
     if not 1 <= size <= MAX_PAGE or offset < 0:
@@ -252,7 +252,7 @@ class Directory:
         entries: list[dict[str, Any]] = []
         missing: list[str] = []
         unclear: list[dict[str, Any]] = []
-        for name in params.get("devices", []):
+        for name in str_list(params, "devices"):
             try:
                 entries.append(await self.entry(await self.resolve_visible(caller, str(name)), caller))
             except ExtError as e:

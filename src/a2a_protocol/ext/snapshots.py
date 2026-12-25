@@ -128,7 +128,7 @@ class Snapshots:
         return await self.save(
             caller.agent_id,
             str(params.get("contextId", "")),
-            int(parent) if parent is not None else None,
+            _version(parent, "parentVersion") if parent is not None else None,
             str(params.get("markdown", "")),
             str(params.get("reason", "manual")),
             params.get("title"),
@@ -177,7 +177,7 @@ class Snapshots:
     async def _get(self, caller: Caller, params: dict[str, Any]) -> dict[str, Any]:
         context_id = str(params.get("contextId", ""))
         await self._check_reader(caller, context_id)
-        return await self.get(context_id, int(params.get("version", 0)))
+        return await self.get(context_id, _version(params.get("version", 0), "version"))
 
     def extension(self) -> Extension:
         return Extension(
@@ -211,3 +211,12 @@ def _artifact(row: Any) -> dict[str, Any]:
         "parts": [{"text": row.markdown, "mediaType": "text/markdown"}],
         "metadata": {"contextSnapshot": meta},
     }
+
+
+def _version(value: Any, name: str) -> int:
+    if isinstance(value, bool):
+        raise ExtError(-32602, 400, f"{name} must be a whole number")
+    try:
+        return int(value)
+    except (TypeError, ValueError) as e:
+        raise ExtError(-32602, 400, f"{name} must be a whole number") from e
