@@ -48,6 +48,7 @@ dev = [
     "mypy>=2.5",
     "pre-commit>=4.0",
     "types-pyyaml>=6.0.12.20261220",
+    "pytest-timeout>=2.4",
 ]
 
 [project.scripts]
@@ -83,5 +84,7 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+# A hung test fails with a traceback instead of stalling CI (it once hung for 30 minutes).
+timeout = 120
 # Raised inside a2a-sdk on import; nothing to change on our side.
 filterwarnings = ["ignore:Legacy A2A tracing is deprecated:DeprecationWarning"]
