@@ -39,9 +39,12 @@ async def run_task(
     client = HubClient("https://hub.test", sender.key, env.http)
     session = await env.session(sender, "vps.w")
     answers = []
+    done = anyio.Event()
 
     async def owner_answers() -> None:
-        while True:
+        # Ends between requests: cancelling it mid-request would cancel the hub's query too
+        # (ASGITransport runs the app in this task), and a cancelled aiosqlite query can hang the loop.
+        while not done.is_set():
             pending = (await env.call(owner, "approval/List", {"state": "pending"}))["requests"]
             for request in pending:
                 await env.call(
@@ -58,9 +61,9 @@ async def run_task(
             task = await client.send("vps.w", text, context_id=session)
             with anyio.fail_after(10):
                 await worker.handle(await next_item(env, me))
-            done = await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_COMPLETED")
-            answers.append(done["artifacts"][-1]["parts"][0]["text"])
-        tg.cancel_scope.cancel()
+            finished = await wait_state(env, sender, "vps.w", task["id"], "TASK_STATE_COMPLETED")
+            answers.append(finished["artifacts"][-1]["parts"][0]["text"])
+        done.set()
     return answers
 
 
