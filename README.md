@@ -229,7 +229,7 @@ approvals:                  # actions that wait for a human, and the tools they 
 | --- | --- | --- | --- | --- |
 | `claude` | `claude -p` | Claude Code tool rules, as above | yes | yes |
 | `opencode` | `opencode run --standalone` | OpenCode permission rules, such as `{read: allow, bash: {"git status*": allow}}`; everything else is denied | yes | yes |
-| `acp` | any [Agent Client Protocol](https://agentclientprotocol.com) agent from `command:`, such as `[opencode, acp]` or `[gemini, --experimental-acp]` | actions such as `file.read`, `bash.ls`, `git.*`; every other permission prompt is refused | yes, when the agent can load sessions | yes, through the agent's permission prompts |
+| `acp` | any [Agent Client Protocol](https://agentclientprotocol.com) agent from `command:`, such as `[opencode, acp]`, `[hermes, acp]` or `[gemini, --experimental-acp]` | actions such as `file.read`, `bash.ls`, `git.*`; every other permission prompt is refused | yes, when the agent can load sessions | yes, through the agent's permission prompts |
 | `command` | any CLI from `command:` or a `preset:` (`codex`, `gemini`, `aider`, `goose`) | not used | no: each task starts fresh with the session's latest snapshot | no |
 
 An `acp` runner is the ACP client: the agent's permission prompts come to the worker. Actions in
@@ -519,6 +519,14 @@ The skipped tests are the PostgreSQL runs. Set `A2A_TEST_POSTGRES_URL` (see `.en
 include them. `tests/e2e` starts a real hub with uvicorn and drives it with workers, the MCP
 bridge and the CLI (invites, sessions, grants, hook), using fake `claude`, `opencode` and CLI
 agents.
+
+Three more checks run on demand (the first also in CI):
+
+| Command | What it does |
+| --- | --- |
+| `make web` | Starts a hub and drives `/app` in Chromium: axe-core WCAG 2.2 AA checks on every screen at phone and desktop widths, no console errors, and a phone that approves and denies a laptop hook's request with a note. Needs Node.js. |
+| `make fuzz` | Sends every extension method 300 payloads of wrong types, sizes and NUL characters per seed and fails on any internal error. |
+| `tests/soak/soak.sh 15 10` | Ten devices hold inbox streams and reconnect while one keeps messaging them for 15 minutes; prints the hub's memory and open files each minute. |
 
 To check A2A conformance, `make tck` clones the [A2A TCK](https://github.com/a2aproject/a2a-tck) into
 `.tck/` and runs its MUST tests against a local hub. 133 pass; the 4 that fail also fail against
