@@ -42,15 +42,19 @@ function when(text) {
 async function showRequests() {
   const { requests } = await rpc("approval/List", { state: "pending" });
   const list = $("requests");
+  // A refresh must not wipe a note the owner is typing.
+  const typed = new Map([...list.children].map((card) => [card.dataset.id, card.querySelector(".note").value]));
   list.replaceChildren();
   for (const request of requests) {
     const card = $("request").content.firstElementChild.cloneNode(true);
+    card.dataset.id = request.requestId;
     card.querySelector(".action").textContent = request.action || "Action";
     card.querySelector(".summary").textContent = request.summary || request.requestId;
     const risk = request.risk ? ` · risk ${request.risk}` : "";
     card.querySelector(".meta").textContent =
       `${request.requestedByName} in ${request.sessionName}${risk} · expires ${when(request.expiresAt)}`;
     const note = card.querySelector(".note");
+    note.value = typed.get(request.requestId) ?? "";
     // A grant needs a session; a request outside one can only be approved once.
     if (!request.contextId) for (const name of ["session", "always"]) card.querySelector(`.${name}`).remove();
     const answers = {
@@ -91,6 +95,7 @@ async function showAway() {
   const button = $("away-toggle");
   button.textContent = away ? "I'm back" : "I'm away";
   button.dataset.away = away ? "1" : "";
+  button.disabled = false;
   button.title = pushDevices ? "" : "Turn on notifications first";
 }
 
