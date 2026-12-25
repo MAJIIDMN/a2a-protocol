@@ -212,7 +212,9 @@ so you can ask the agent for anything you could type, except the commands that s
 machine itself (`enroll`, `setup`, `rules`, `doctor`, `worker`, `mcp`, `hook`, `completion`).
 Tools marked "asks" are meant to run only when you tell the agent to; their descriptions say so
 to the agent. A tool never skips a check the command has: a device invite still needs your
-approval on another device.
+approval on another device. Each tool also carries MCP hints (read-only, idempotent or
+destructive), so a harness that asks before risky tools can ask before `a2a_device_disable` or
+`a2a_session_revoke` and let `a2a_inbox` through.
 
 | Tool | What it is for |
 | --- | --- |

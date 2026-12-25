@@ -121,3 +121,16 @@ def test_every_user_command_has_an_mcp_tool() -> None:
 
     assert user - MCP_FOR.keys() == set()
     assert {path: MCP_FOR[path] for path in user if MCP_FOR[path] not in tools} == {}
+
+
+def test_every_mcp_tool_says_whether_it_reads_or_destroys() -> None:
+    async def tools() -> dict[str, object]:
+        return {t.name: t.annotations for t in await create_server(lambda: None).list_tools()}  # type: ignore[arg-type]
+
+    hints = anyio.run(tools)
+    destructive = {name for name, a in hints.items() if a and a.destructive_hint}  # type: ignore[attr-defined]
+
+    assert [name for name, a in hints.items() if a is None] == []
+    assert hints["a2a_inbox"].read_only_hint  # type: ignore[attr-defined]
+    assert {"a2a_device_disable", "a2a_session_revoke", "a2a_grant_revoke"} <= destructive
+    assert not destructive & {"a2a_whoami", "a2a_send", "a2a_session_create"}
