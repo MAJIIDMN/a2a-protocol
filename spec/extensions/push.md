@@ -54,9 +54,13 @@ The decrypted payload, as the service worker receives it:
   "requestId": "req_1",
   "title": "Approve git.push?",
   "body": "Push 2 commits to main (alice.vps-claude, alice/website)",
-  "url": "/app"
+  "url": "/app",
+  "buttons": true
 }
 ```
+
+`buttons` says whether the notification may carry Approve once and Deny buttons. It is `false`
+for `device.add`, so a new device is answered on the `/app` screen and never by a stray tap.
 
 A task note:
 

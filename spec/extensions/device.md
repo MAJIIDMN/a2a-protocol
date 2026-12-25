@@ -59,6 +59,13 @@ All methods act on devices of the caller's own owner. A device of another owner 
   fragment, so a browser that opens the link does not send it. `GET /enroll` answers with a short
   plain-text page that says how to use the link; it needs no token and reveals nothing.
 
+### `device/RevokeEnrollmentCode`
+
+- Request: `{ "requestId": "apr_…" }`, from `device/IssueEnrollmentCode`
+- Response: `{ "revoked": true }`, or `false` when the code was already used
+- Ends the code at once, approved or not, and rejects its `device.add` request if it still waits.
+  Any device of the same owner may call it. A code of another owner, or an admin code, gives 4263.
+
 ### `device/List`
 
 - Request: `{ "includeDisabled": false }`
@@ -93,6 +100,7 @@ All methods act on devices of the caller's own owner. A device of another owner 
 | 4260 | 404 | Device not found or not visible |
 | 4261 | 409 | Label already used by another device of this owner |
 | 4262 | 400 | Label breaks the name rule, or the key is not a supported public key |
+| 4263 | 404 | No invite of the caller's owner has this `requestId` |
 
 ## Security
 
