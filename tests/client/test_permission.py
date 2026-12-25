@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import anyio
+import httpx
 import pytest
 
 from a2a_protocol.cli.permission import action_for, decide, mask, render, summary_for, tool_call
@@ -25,6 +26,12 @@ def test_action_names() -> None:
     assert action_for("apply_patch", {}) == "file.write"
     assert action_for("mcp__github__create_issue", {}) == "mcp.github.create_issue"
     assert action_for("WebFetch", {}) == "webfetch"
+    assert action_for("Bash", {"command": "git status"}) == "git.status"
+    assert action_for("Bash", {"command": "git"}).startswith("shell.compound.")
+    assert action_for("call_mcp_tool", {"ServerName": "github", "ToolName": "create_issue"}) == (
+        "mcp.github.create_issue"
+    )
+    assert action_for("", {}) == "tool"
 
 
 @pytest.mark.parametrize(
@@ -287,3 +294,44 @@ async def test_the_mcp_tool_asks_the_phone_only_while_away(env: Env) -> None:
     assert here is not None and here["state"] == "not_away"
     assert away == {"state": "approved", "note": "go"}
     assert status is not None and status["away"] is True
+
+
+async def test_antigravity_calls_its_own_a2a_tools_freely_but_asks_for_other_mcp_tools(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    await env.call(phone, "approval/SetAway", {"away": True})
+
+    def call(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        return {"toolCall": {"name": name, "args": args}}
+
+    lazy_a2a = call("call_mcp_tool", {"ServerName": "a2a", "ToolName": "a2a_inbox"})
+    direct_a2a = call("mcp_a2a_a2a_inbox", {})
+    assert await decide(client, "antigravity", lazy_a2a, 60, no_wait) is None
+    assert await decide(client, "antigravity", direct_a2a, 60, no_wait) is None
+
+    other = call("call_mcp_tool", {"ServerName": "github", "ToolName": "create_issue"})
+    async with anyio.create_task_group() as tg:
+        tg.start_soon(phone_answers, env, phone, {"decision": "reject"})
+        verdict = await decide(client, "antigravity", other, 60, no_wait)
+    asked = (await env.call(phone, "approval/List", {"state": "decided"}))["requests"]
+
+    assert verdict is not None and verdict[0] == "deny"
+    assert [r["action"] for r in asked] == ["mcp.github.create_issue"]
+
+
+async def test_a_hub_that_fails_after_away_was_confirmed_denies_with_the_reason(env: Env) -> None:
+    client, phone, _ = await hub(env)
+    await env.call(phone, "approval/SetAway", {"away": True})
+    real_call = client.call
+
+    async def flaky(method: str, params: dict[str, Any] | None = None) -> Any:
+        if method == "approval/Request":
+            raise httpx.ConnectError("gone")
+        return await real_call(method, params)
+
+    client.call = flaky  # type: ignore[method-assign]
+    verdict = await decide(client, "claude", PUSH, 60, no_wait)
+
+    assert verdict == (
+        "deny",
+        "The owner is away and the A2A hub could not be reached (ConnectError); try later.",
+    )
