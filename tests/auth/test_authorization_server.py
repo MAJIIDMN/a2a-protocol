@@ -185,3 +185,50 @@ async def test_client_id_must_match_the_assertion(
 
     with pytest.raises(OAuthError, match="invalid_client"):
         await server.issue_token(form)
+
+
+def signed(key: AgentKey, clock: FakeClock, kid: str | None) -> str:
+    claims = {
+        "iss": AGENT,
+        "sub": AGENT,
+        "aud": TOKEN_URL,
+        "iat": int(clock.now),
+        "exp": int(clock.now) + 60,
+        "jti": str(clock.now) + str(kid),
+    }
+    return jwt.encode(claims, key.private_key, algorithm=key.alg, headers={"kid": kid} if kid else {})
+
+
+async def test_a_client_with_two_keys_signs_with_either_but_the_kid_must_match(clock: FakeClock) -> None:
+    old, new = AgentKey.generate(kid="k1"), AgentKey.generate(kid="k2", alg="ES256")
+    clients = InMemoryClientRegistry()
+    await clients.register(AGENT, [old.public_jwk(), new.public_jwk()], SCOPES)
+    server = AuthorizationServer(
+        issuer=ISSUER,
+        token_endpoint=TOKEN_URL,
+        audience=AUDIENCE,
+        signing_key=AgentKey.generate(kid="hub"),
+        clients=clients,
+        replay_cache=InMemoryReplayCache(clock),
+        clock=clock,
+    )
+
+    with_kid = await server.issue_token(token_form(signed(new, clock, "k2")))
+    clock.advance(1)
+    without_kid = await server.issue_token(token_form(signed(new, clock, None)))  # tries each key
+    with pytest.raises(OAuthError, match="invalid_client"):
+        await server.issue_token(token_form(signed(new, clock, "k1")))  # k1 names the other key
+
+    assert with_kid.access_token and without_kid.access_token
+
+
+async def test_an_assertion_in_an_algorithm_the_hub_does_not_take_is_refused(
+    server: AuthorizationServer, clock: FakeClock
+) -> None:
+    claims = {"iss": AGENT, "sub": AGENT, "aud": TOKEN_URL, "exp": int(clock.now) + 60, "jti": "h"}
+    hmac = jwt.encode(
+        claims, "a-shared-secret-of-thirty-two-bytes!", algorithm="HS256", headers={"kid": AGENT}
+    )
+
+    with pytest.raises(OAuthError, match="invalid_client"):
+        await server.issue_token(token_form(hmac))

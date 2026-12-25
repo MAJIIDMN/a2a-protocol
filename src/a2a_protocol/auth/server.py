@@ -131,8 +131,8 @@ class AuthorizationServer:
                     audience=[self.token_endpoint, self.issuer],
                     options=options_without_time_checks(["exp", "jti"]),
                 )
-            except jwt.InvalidSignatureError:
-                continue
+            except (jwt.InvalidSignatureError, jwt.InvalidAlgorithmError):
+                continue  # another key of the client, maybe of another type, may have signed it
             except jwt.PyJWTError as e:
                 raise _invalid_client(f"client_assertion rejected: {e}") from e
             return claims
