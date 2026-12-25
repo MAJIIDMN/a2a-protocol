@@ -24,7 +24,8 @@ device runs on its own machine in practice; here both run in one terminal.</sub>
 > [!NOTE]
 > Version 0.9 makes a new device the owner's call: an invite from `a2a device add` works only
 > after another of your devices approves it, so an agent cannot add a device of its own; 0.10
-> answers such a request only in `/app` and adds `a2a device revoke` for an unwanted invite. 0.8
+> answers such a request only in `/app` and adds `a2a device revoke` for an unwanted invite; 0.11
+> passes your phone note on to an ACP agent and stops a `git` grant from covering `git -c`. 0.8
 > turned the phone into a remote: send tasks to a device from `/app`, get a notification when
 > they finish or need an answer, approve from the notification itself, and run any ACP agent as a
 > worker; 0.8.3 makes a worker fail a broken task and carry on instead of stopping. 0.7.0 added
@@ -102,14 +103,14 @@ Replace `claude` with your agent, and `laptop` with the machine's name:
 | `generic` | with `--mcp-config FILE`, adds the server to any JSON file with an `mcpServers` map (Cursor, Windsurf, Gemini CLI, Claude Desktop); with `--rules FILE`, writes the rules block (with the `a2a_ask_approval` rule) there; prints whatever you leave out |
 
 Add `--dry-run` to see the steps first; every file it edits keeps a `.bak` copy. Run from
-`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.10.0 a2a
+`uvx`, it writes an MCP command pinned to this version (`uvx --from a2a-hub-protocol==0.11.0 a2a
 mcp`); with `uv tool install a2a-hub-protocol` it writes the installed `a2a` instead.
 
 Then check every link from this folder to the hub. `a2a doctor` exits 1 when one is broken and
 says what to fix. On a laptop with three agents set up (names and paths changed):
 
 ```text
-a2a 0.10.0
+a2a 0.11.0
 ok    config: /home/alice/.a2a/config.yaml, hub https://hub.example.com
 ok    key: /home/alice/.a2a/device.pem (mode 600)
 ok    hub: https://hub.example.com answers
@@ -443,7 +444,7 @@ security model.
 - [x] M29: worker approvals survive a restart, push sends logged, v0.6.3
 - [x] M30-M32: away mode, permission hooks for six agents, `a2a_ask_approval`, v0.7.0
 - [x] M33-M34: tasks, task notifications, notification buttons and away mode on the phone; ACP worker runner, v0.8.0; mode fix for ACP agents, v0.8.1; grants no longer cover chained shell commands, v0.8.2; a worker fails a broken task instead of stopping and revoking a device ends its grants, v0.8.3
-- [x] M35: a device-issued invite waits for another device's approval, polls no longer park items, schedule times need a zone, v0.9.0; invites can be revoked and a new device is approved only in the app, v0.10.0
+- [x] M35: a device-issued invite waits for another device's approval, polls no longer park items, schedule times need a zone, v0.9.0; invites can be revoked and a new device is approved only in the app, v0.10.0; owner notes reach ACP agents, git grants no longer cover git -c, keys of two types both work, v0.11.0
 
 Next: idle-based away, more agents on request (Copilot CLI, Cursor, Gemini CLI, Goose), and
 trying the Codex, Qwen Code and Hermes hooks with the real agents.
