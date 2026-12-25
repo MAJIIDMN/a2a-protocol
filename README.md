@@ -278,7 +278,7 @@ Your phone can be that device, with no app to install:
 1. On a device already on the hub, run `a2a device add`. Approve the `device.add` request it
    raises from another of your devices (`A2A_KEY=~/.a2a/opencode.pem a2a approve REQUEST_ID`), or
    ask the hub admin for a code instead (`a2a-hub owner code HANDLE`). Then open the link on your
-   phone.
+   phone. An invite you no longer want ends with `a2a device revoke REQUEST_ID`, approved or not.
 2. Name the device, for example `phone`, and tap **Use this browser**. The browser makes its own
    key, which never leaves it.
 3. Tap **Turn on notifications**. On an iPhone, add the page to the Home Screen first (Share, then
