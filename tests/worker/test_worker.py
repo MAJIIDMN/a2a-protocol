@@ -505,3 +505,13 @@ async def test_the_inbox_stream_keeps_trying_when_the_token_endpoint_fails() -> 
         tg.start_soon(read)
         await anyio.sleep(1.5)
         stop.set()
+
+
+async def test_runners_treat_json_that_is_not_an_object_as_plain_output(tmp_path: Path) -> None:
+    claude = await ClaudeCode(binary=FAKE, workdir=tmp_path, timeout_seconds=10).run("number")
+    opencode = await OpenCode(binary=FAKE_OPENCODE, workdir=tmp_path, permission={}, timeout_seconds=10).run(
+        "noise"
+    )
+
+    assert claude.is_error and claude.text.strip() == "42"
+    assert not opencode.is_error and opencode.text.startswith("done: noise")

@@ -13,6 +13,9 @@ first = prompt.splitlines()[0]
 
 if first.startswith("sleep"):
     time.sleep(float(first.split()[1]))
+if first == "number":  # output that parses as JSON but is no result object
+    print("42")
+    sys.exit(0)
 if first.startswith("fail"):
     print(json.dumps({"result": "it broke", "session_id": session, "is_error": True}))
     sys.exit(1)

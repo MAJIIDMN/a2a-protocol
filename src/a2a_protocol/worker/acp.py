@@ -112,6 +112,8 @@ class _Peer:
                 message = json.loads(line)
             except ValueError:
                 continue  # agents may log to stdout
+            if not isinstance(message, dict):
+                continue  # a log line that happens to parse as JSON, such as a bare number
             if "method" not in message:
                 mid = message.get("id")
                 if mid in self.waiting:

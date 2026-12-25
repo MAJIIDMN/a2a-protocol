@@ -14,6 +14,9 @@ first = prompt.splitlines()[0]
 bash = rules.get("bash", {})
 pushes = isinstance(bash, dict) and bash.get("git push*") == "allow"
 
+if first == "noise":  # log lines that parse as JSON but are no events
+    print("42")
+    print("[1]")
 if first.startswith("fail"):
     print(json.dumps({"type": "error", "sessionID": session, "error": {"message": "it broke"}}))
     sys.exit(0)

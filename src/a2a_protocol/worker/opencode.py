@@ -74,6 +74,8 @@ class OpenCode:
                 event = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(event, dict):
+                continue  # a log line that happens to parse as JSON
             sid = event.get("sessionID") or sid
             if event.get("type") == "text":
                 texts.append(str(event.get("part", {}).get("text", "")))

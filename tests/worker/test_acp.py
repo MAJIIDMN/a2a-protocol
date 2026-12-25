@@ -72,6 +72,12 @@ async def test_acp_runner_answers_and_resumes_its_session_without_replayed_histo
     assert answers == ["done: hello (session=s1, mode=default)", "done: again (session=s1, mode=default)"]
 
 
+async def test_json_on_stdout_that_is_not_a_message_is_skipped(env: Env, tmp_path: Path) -> None:
+    answers = await run_task(env, tmp_path, ["noise"], acp(tmp_path))
+
+    assert answers == ["done: noise (session=s1, mode=default)"]
+
+
 async def test_listed_tools_pass_and_unlisted_ones_are_refused(env: Env, tmp_path: Path) -> None:
     answers = await run_task(
         env,

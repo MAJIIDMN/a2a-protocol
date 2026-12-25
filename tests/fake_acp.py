@@ -93,6 +93,10 @@ while True:
         )
         refused = read()
         assert refused["id"] == 800 and refused["error"]["code"] == -32601, refused
+        if text == "noise":  # stdout lines that parse as JSON but are not messages
+            for line in ("42", '"method"', "[1, 2]", "null", "not json"):
+                sys.stdout.write(line + "\n")
+            sys.stdout.flush()
         say(sid, f"done: {text}")
         if text.startswith("run: "):
             say(sid, f" [{ask(sid, 'execute', {'command': text[5:]})}]")

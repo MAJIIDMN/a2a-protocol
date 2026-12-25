@@ -47,6 +47,8 @@ class ClaudeCode:
         out, code = done
         try:
             data = json.loads(out)
+            if not isinstance(data, dict):
+                raise ValueError("not a result object")
         except ValueError:
             text = out.decode(errors="replace")[-self.max_output_bytes :]
             return RunResult(text or f"claude exited with {code}", session_id, True)
