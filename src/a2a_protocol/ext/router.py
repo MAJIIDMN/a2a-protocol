@@ -13,7 +13,7 @@ from typing import Any
 from a2a.types import AgentExtension
 from google.protobuf import struct_pb2
 from sse_starlette import EventSourceResponse, ServerSentEvent
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import BaseRoute, Route
 
@@ -141,6 +141,8 @@ class ExtensionRouter:
         async def endpoint(request: Request) -> Response:
             try:
                 body = json.loads(await request.body())
+            except ClientDisconnect:
+                return Response(status_code=400)  # nobody reads it; keeps a hang-up out of the error log
             except ValueError:
                 return await sdk_endpoint(request)
             except RecursionError:  # the SDK would fail on it too, with a 500
@@ -189,6 +191,8 @@ class ExtensionRouter:
             else:
                 try:
                     params = json.loads(await request.body() or b"{}")
+                except ClientDisconnect:
+                    return Response(status_code=400)
                 except (ValueError, RecursionError):
                     params = None
             if not isinstance(params, dict):

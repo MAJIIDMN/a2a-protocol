@@ -168,3 +168,30 @@ async def test_stream_over_json_rpc_wraps_each_event(http: httpx.AsyncClient, ag
 
     assert '"jsonrpc":"2.0"' in text.replace(" ", "")
     assert '"result":{"i":0}' in text.replace(" ", "")
+
+
+async def test_a_client_that_hangs_up_mid_body_is_not_a_server_error(
+    http: httpx.AsyncClient, agent: AgentFactory
+) -> None:
+    auth = await agent("a1")
+    token = await auth._tokens.token()
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    headers = [(b"authorization", f"Bearer {token}".encode()), (b"content-type", b"application/json")]
+    for path in ("/a2a", "/ext/demo/echo"):
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+            "scheme": "https", "path": path, "raw_path": path.encode(), "query_string": b"",
+            "root_path": "", "headers": [*headers, (b"a2a-extensions", URI.encode())],
+            "server": ("hub.test", 443), "client": ("127.0.0.1", 1),
+        }  # fmt: skip
+        await http.hub.app(scope, receive, send)  # type: ignore[attr-defined]
+
+    statuses = [m["status"] for m in sent if m["type"] == "http.response.start"]
+    assert statuses and all(s < 500 for s in statuses), statuses
