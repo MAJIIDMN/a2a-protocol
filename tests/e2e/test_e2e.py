@@ -177,7 +177,29 @@ async def test_mcp_session_sends_and_answers(live: Live) -> None:
 
     assert items[0]["message"]["parts"][0]["text"] == "ping"
     assert done["artifacts"][0]["parts"][0]["text"] == "pong"
-    assert len(tools) == 32
+    assert len(tools) == 41
+
+
+async def test_mcp_tools_cover_device_and_session_commands(live: Live) -> None:
+    a = await live.client("laptop.a")
+    mcp = create_server(lambda: a)
+
+    async def call(name: str, args: dict | None = None) -> dict:  # type: ignore[type-arg]
+        return (await mcp.call_tool(name, args or {})).structured_content  # type: ignore[return-value]
+
+    invite = await call("a2a_device_invite")
+    revoked = await call("a2a_device_invite_revoke", {"request_id": invite["requestId"]})
+    renamed = await call("a2a_device_rename", {"device": "laptop.a", "label": "laptop-claude"})
+    shown = await call("a2a_session_show")
+    listed = await call("a2a_session_list")
+    (live.tmp / "note.txt").write_text("hi")
+    part = await call("a2a_upload", {"path": str(live.tmp / "note.txt"), "media_type": "text/plain"})
+
+    assert invite["state"] == "pending" and "/enroll#" in invite["link"]
+    assert revoked == {"revoked": True}
+    assert "laptop-claude" in str(renamed)
+    assert shown["sessionId"] in [s["sessionId"] for s in listed["sessions"]]
+    assert part["uri"]
 
 
 async def test_ten_megabyte_file_goes_through_the_artifact_store(live: Live) -> None:

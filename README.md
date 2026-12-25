@@ -140,8 +140,11 @@ Every command, option and MCP tool, with what each is for, is in the
 [command reference](https://github.com/MAJIIDMN/a2a-protocol/blob/main/docs/cli.md); `a2a COMMAND --help` prints the same options.
 For Tab completion, run `a2a completion bash >> ~/.bashrc` once (or `zsh`, `fish`).
 
-`a2a mcp` serves the same operations as 30 MCP tools (`a2a_send`, `a2a_inbox`,
-`a2a_session_join`, `a2a_budget`, `a2a_schedule_create`, ...); `uvx a2a-hub-protocol` starts it too. The session
+`a2a mcp` serves every command as one of 41 MCP tools (`a2a_send`, `a2a_inbox`,
+`a2a_session_join`, `a2a_device_invite`, `a2a_upload`, ...), so you can ask your agent for
+anything you would type; only the commands that set up the machine stay CLI-only. A tool keeps
+every check of its command: a device invite still waits for your approval on another device.
+`uvx a2a-hub-protocol` starts the server too. The session
 follows the folder: its name by default, or a folder-to-session map in `~/.a2a/config.yaml`;
 `A2A_SESSION` overrides it and `a2a_session_use` switches it. Each agent picks its device's key
 with `A2A_KEY`, which `a2a setup` writes for it. A join link for another hub is refused.

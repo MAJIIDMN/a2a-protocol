@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable
+from pathlib import Path
 from typing import Any, Literal
 
 import anyio
@@ -141,6 +142,60 @@ def create_server(client_factory: Callable[[], HubClient] | None = None) -> MCPS
     async def a2a_session_archive(session: str = "", restore: bool = False) -> dict[str, Any]:
         params = {"session": session if restore else await session_arg(session), "restore": restore}
         return dict(await client().call("session/Archive", params))
+
+    @server.tool()
+    async def a2a_session_list(include_archived: bool = False) -> dict[str, Any]:
+        """Sessions this device is in, with its role in each."""
+        return dict(await client().call("session/List", {"includeArchived": include_archived}))
+
+    @server.tool()
+    async def a2a_session_show(session: str = "") -> dict[str, Any]:
+        """One session (default: the current one): name, ID, owner device and your role."""
+        return dict(await client().call("session/Get", {"session": await session_arg(session)}))
+
+    @server.tool(description="Give a session a new slug; its ID and members stay." + OWNER_ONLY)
+    async def a2a_session_rename(slug: str, session: str = "") -> dict[str, Any]:
+        params = {"session": await session_arg(session), "slug": slug}
+        return dict(await client().call("session/Rename", params))
+
+    @server.tool()
+    async def a2a_device_list(include_disabled: bool = False) -> dict[str, Any]:
+        """Your owner's devices: IDs, names, labels and whether they are disabled."""
+        return dict(await client().call("device/List", {"includeDisabled": include_disabled}))
+
+    @server.tool(
+        description="Issue a one-time invite link for a new device of the user. The link works only "
+        "after the user approves the request on another device (the phone app); give it only to the "
+        "user." + OWNER_ONLY
+    )
+    async def a2a_device_invite() -> dict[str, Any]:
+        return dict(client().with_link(await client().call("device/IssueEnrollmentCode"), "enroll"))
+
+    @server.tool(
+        description="End an unused device invite by the requestId a2a_device_invite returned, approved "
+        "or not." + OWNER_ONLY
+    )
+    async def a2a_device_invite_revoke(request_id: str) -> dict[str, Any]:
+        return dict(await client().call("device/RevokeEnrollmentCode", {"requestId": request_id}))
+
+    @server.tool(description="Give one of your devices (ID or name) a new label, for example laptop-claude.")
+    async def a2a_device_rename(device: str, label: str) -> dict[str, Any]:
+        return dict(await client().call("device/Rename", {"device": device, "label": label}))
+
+    @server.tool(
+        description="Switch off one of your devices (ID or name) for good; its tokens stop working at "
+        "once and it cannot be switched on again." + OWNER_ONLY
+    )
+    async def a2a_device_disable(device: str) -> dict[str, Any]:
+        return dict(await client().call("device/Disable", {"device": device}))
+
+    @server.tool()
+    async def a2a_upload(
+        path: str, media_type: str = "application/octet-stream", session: str = ""
+    ) -> dict[str, Any]:
+        """Upload a local file to the hub's file store for the current session (or `session`); returns a
+        file part to put in a message or artifact."""
+        return await client().upload(Path(path).expanduser(), await session_arg(session), media_type)
 
     @server.tool()
     async def a2a_budget(device: str = "", session: str = "") -> dict[str, Any]:

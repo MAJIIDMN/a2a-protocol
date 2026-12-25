@@ -207,13 +207,23 @@ Installed with `a2a-hub-protocol[server]`. Settings come from `A2A_*` environmen
 
 ## MCP tools
 
-What a coding agent can do once `a2a setup` connected it. Tools marked "asks" are meant to run
-only when you tell the agent to; their descriptions say so to the agent.
+What a coding agent can do once `a2a setup` connected it. Every `a2a` command has a tool here,
+so you can ask the agent for anything you could type, except the commands that set up or run the
+machine itself (`enroll`, `setup`, `rules`, `doctor`, `worker`, `mcp`, `hook`, `completion`).
+Tools marked "asks" are meant to run only when you tell the agent to; their descriptions say so
+to the agent. A tool never skips a check the command has: a device invite still needs your
+approval on another device.
 
 | Tool | What it is for |
 | --- | --- |
 | `a2a_whoami` | This device, the current session, every session, waiting items per session and approvals. Agents call it first. |
 | `a2a_devices` | Devices you can reach, with presence. |
+| `a2a_device_list` | Your own devices, disabled ones too if asked. |
+| `a2a_device_invite` | Invite link for a new device; works after your approval (asks). |
+| `a2a_device_invite_revoke` | End an unused invite (asks). |
+| `a2a_device_rename` | New label for one of your devices. |
+| `a2a_device_disable` | Switch a device off for good (asks). |
+| `a2a_upload` | Upload a local file; returns a file part for a message. |
 | `a2a_send` | Send a task to a device in the session, or answer one waiting for input. |
 | `a2a_task` | State, messages and answer of a task you sent. |
 | `a2a_inbox` | Items waiting for this device. |
@@ -221,6 +231,9 @@ only when you tell the agent to; their descriptions say so to the agent.
 | `a2a_reply` | Answer a task from the inbox. |
 | `a2a_presence` | Report online, busy or away with a note. |
 | `a2a_session_use` | Switch the current session for the rest of the chat. |
+| `a2a_session_list` | Sessions this device is in. |
+| `a2a_session_show` | One session: name, owner device, your role. |
+| `a2a_session_rename` | New slug for a session (asks). |
 | `a2a_session_create` | Create a session; returns its join link. |
 | `a2a_session_join` | Join with a link you gave the agent. |
 | `a2a_session_leave` | Leave a session. |
