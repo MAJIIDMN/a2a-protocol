@@ -10,7 +10,11 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import time
 from pathlib import Path
+
+# A tool that fails fires no PostToolUse; past this age a note belongs to no tool still running.
+NOTE_TTL_SECONDS = 30 * 60
 
 
 def _note_file(session_id: str) -> Path:
@@ -29,8 +33,11 @@ def take_note(session_id: str) -> str:
     path = _note_file(session_id)
     try:
         note = path.read_text()
+        fresh = time.time() - path.stat().st_mtime < NOTE_TTL_SECONDS
         path.unlink()
     except OSError:
+        return ""
+    if not fresh:
         return ""
     context = f"The owner approved that on their phone with a note: {note}"
     return json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": context}})
@@ -43,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
             event = json.loads(sys.stdin.read() or "{}")
             if out := take_note(str(event.get("session_id", ""))):
                 print(out)
-        except ValueError:
+        except (ValueError, AttributeError):
             pass  # a hook must never fail the session
         return 0
     from a2a_protocol.cli import main as cli_main

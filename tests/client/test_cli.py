@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -100,3 +101,31 @@ def test_a_note_on_an_approval_reaches_claude_after_the_tool_runs(
     assert context["hookEventName"] == "PostToolUse"
     assert "push to staging" in context["additionalContext"]
     assert outputs[1] == ""  # given once
+
+
+def test_a_stale_note_is_dropped_instead_of_landing_on_a_later_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tool that fails fires no PostToolUse, so its note must not wait for the next tool forever."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    save_note("s1", "push to staging")
+    note = next((tmp_path / ".a2a/state/notes").iterdir())
+    hour_ago = note.stat().st_mtime - 3600
+    os.utime(note, (hour_ago, hour_ago))
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"session_id": "s1"})))
+
+    entry(["hook", "--event", "PostToolUse"])
+
+    assert capsys.readouterr().out == ""
+    assert not note.exists()
+
+
+@pytest.mark.parametrize("stdin", ["[]", "42", "not json", ""])
+def test_the_post_tool_use_hook_never_fails_on_odd_input(
+    stdin: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr("sys.stdin", io.StringIO(stdin))
+
+    assert entry(["hook", "--event", "PostToolUse"]) == 0
+    assert capsys.readouterr().out == ""
