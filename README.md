@@ -241,7 +241,9 @@ the action `shell.compound.HASH`, so list `shell.compound.*` in `approvals` to b
 It limits only what the agent asks about: the runner switches the session to the agent's `default`
 mode when it offers one (`mode:` picks another, `model:` picks a model such as `haiku`). Tried with Claude Code through
 `claude-agent-acp` (npm `@agentclientprotocol/claude-agent-acp`) on a subscription: reads and
-`git status` ran, a file write the policy did not list was refused.
+`git status` ran, a file write the policy did not list was refused. A note you add to your answer
+reaches the agent as its next turn, after the one that asked, since a permission answer carries
+no text.
 
 A `command` runner may auto-run only when the policy also sets `unrestricted: true`, because the
 worker cannot stop the agent from using any tool. Its `command:` takes `{prompt}`, `{model}` and

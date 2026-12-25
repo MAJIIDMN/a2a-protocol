@@ -172,7 +172,7 @@ class Worker:
         if isinstance(config.runner, Acp):
             config.runner.ask = self._ask_owner
 
-    async def _ask_owner(self, action: str, summary: str, details: dict[str, Any]) -> bool:
+    async def _ask_owner(self, action: str, summary: str, details: dict[str, Any]) -> tuple[bool, str]:
         """An ACP agent's permission prompt for an approval action: the owner answers on the hub."""
         try:
             request = await ask_phone(
@@ -186,8 +186,14 @@ class Worker:
             )
         except HubError as e:
             logger.warning("approval request for %s failed: %s", action, e)
-            return False
-        return request is not None and request["state"] == "approved"
+            return False, ""
+        if request is None:
+            return False, ""
+        decision = request.get("decision") or {}
+        by_grant = str(decision.get("decidedBy", "")).startswith(
+            "grt_"
+        )  # its note is the hub's, not the owner's
+        return request["state"] == "approved", "" if by_grant else str(decision.get("note") or "")
 
     def _load_state(self) -> dict[str, str]:
         try:

@@ -41,8 +41,8 @@ KIND_ACTIONS = {
 }
 DEFAULT_TOOLS = ("file.read", "file.search", "think")
 
-Ask = Callable[[str, str, dict[str, Any]], Awaitable[bool]]
-"""(action, summary, details) to True once the owner approves."""
+Ask = Callable[[str, str, dict[str, Any]], Awaitable[tuple[bool, str]]]
+"""(action, summary, details) to (True once the owner approves, the owner's note or "")."""
 
 
 def _command_text(raw: Any) -> str:
@@ -152,6 +152,7 @@ class Acp:
     # shortcut: an agent without session/load starts fresh on each task; snapshots are not added then
     resumes: ClassVar[bool] = True
     enforces_tools: ClassVar[bool] = True
+    _notes: list[str] = field(default_factory=list, init=False, repr=False)
 
     async def decide(self, tool_call: dict[str, Any]) -> bool:
         action = action_of(tool_call)
@@ -160,9 +161,13 @@ class Acp:
         if self.ask is not None and _matches(action, self.approvals):
             details = {"tool": tool_call.get("title", ""), "kind": tool_call.get("kind", "other")}
             try:
-                return await self.ask(action, summary_of(tool_call), details)
+                allowed, note = await self.ask(action, summary_of(tool_call), details)
             except Exception as e:  # the hub may be restarting: refuse rather than end the run
                 logger.warning("asking the owner about %s failed: %s", action, e)
+                return False
+            if note:
+                self._notes.append(f"{action}: {note}")
+            return allowed
         return False
 
     async def _request(self, message: dict[str, Any]) -> Any:
@@ -261,11 +266,26 @@ class Acp:
                 chunks.append(str(content.get("text", "")))
 
         peer.on_update = collect  # only after load, so replayed history stays out of the answer
+        self._notes.clear()
         done = await peer.call(
             "session/prompt", {"sessionId": session_id, "prompt": [{"type": "text", "text": prompt}]}
         )
         if not isinstance(done, dict):
             raise RuntimeError("the agent exited before it answered")
+        if self._notes:  # a permission answer has no room for words, so they follow as the next turn
+            notes = "; ".join(self._notes)
+            chunks.append("\n\n")
+            done = await peer.call(
+                "session/prompt",
+                {
+                    "sessionId": session_id,
+                    "prompt": [
+                        {"type": "text", "text": f"Notes from the owner on your permission requests: {notes}"}
+                    ],
+                },
+            )
+            if not isinstance(done, dict):
+                raise RuntimeError("the agent exited before it answered the owner's notes")
         stop = str(done.get("stopReason", ""))
         text = "".join(chunks)[-self.max_output_bytes :]
         failed = stop in ("refusal", "cancelled") or not text

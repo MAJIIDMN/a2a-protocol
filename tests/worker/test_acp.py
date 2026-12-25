@@ -29,6 +29,7 @@ async def run_task(
     runner: Acp,
     decision: str = "",
     approvals: tuple[str, ...] = (),
+    note: str = "",
 ) -> list[str]:
     """Sends each text as a task in one session; `decision` answers any approval the owner sees."""
     sender, me = await env.agent("laptop.s"), await env.agent("vps.w")
@@ -44,7 +45,9 @@ async def run_task(
             pending = (await env.call(owner, "approval/List", {"state": "pending"}))["requests"]
             for request in pending:
                 await env.call(
-                    owner, "approval/Decide", {"requestId": request["requestId"], "decision": decision}
+                    owner,
+                    "approval/Decide",
+                    {"requestId": request["requestId"], "decision": decision, "note": note},
                 )
             await anyio.sleep(0.05)
 
@@ -102,6 +105,15 @@ async def test_a_chained_command_waits_for_the_owner_when_the_policy_says_so(
     )
 
     assert answers[0].startswith("done: run: ls && make [yes]")
+
+
+async def test_the_owners_note_reaches_the_agent_after_its_turn(env: Env, tmp_path: Path) -> None:
+    answers = await run_task(
+        env, tmp_path, ["run: git push origin main"], acp(tmp_path), "reject", note="push to staging"
+    )
+
+    assert "[no]" in answers[0]
+    assert "done: Notes from the owner on your permission requests: git.push: push to staging" in answers[0]
 
 
 def test_tool_calls_map_to_the_actions_grants_use() -> None:
