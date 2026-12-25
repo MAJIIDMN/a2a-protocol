@@ -1,0 +1,13 @@
+{
+  "name": "a2a-app-tests",
+  "private": true,
+  "type": "module",
+  "description": "Browser tests for the hub's /app page: accessibility, console errors, enroll and approve.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.11.1",
+    "playwright": "1.64.1"
+  }
+}
