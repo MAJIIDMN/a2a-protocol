@@ -20,7 +20,7 @@ run() { # run WHO COMMAND: logs the command as typed, runs it as that machine, l
 INVITE=$(run admin "a2a-hub owner create alice | jq -r .invite")
 run laptop "a2a enroll '$INVITE' --name laptop-claude | jq -r .deviceName" > /dev/null
 LINK=$(run laptop "a2a session create website | jq -r .link")
-NEXT=$(run laptop "a2a device add | jq -r .link")
+NEXT=$(run admin "a2a-hub owner code alice | jq -r .invite")
 run vps "a2a enroll '$NEXT' --name vps-claude | jq -r .deviceName" > /dev/null
 run vps "a2a session join '$LINK' | jq -r .sessionName" > /dev/null
 TASK=$(run laptop "a2a send alice.vps-claude 'can you take the deploy tonight?' | jq -r .id")

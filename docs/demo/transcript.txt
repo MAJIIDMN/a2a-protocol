@@ -1,21 +1,21 @@
 admin$ a2a-hub owner create alice | jq -r .invite
-http://localhost:8080/enroll#enr_2HQMUXMYL2AYNLZQETOQQGGCIU
-laptop$ a2a enroll 'http://localhost:8080/enroll#enr_2HQMUXMYL2AYNLZQETOQQGGCIU' --name laptop-claude | jq -r .deviceName
+http://localhost:8080/enroll#enr_SUKII6IBYDT4VAU4OALSLBTMAM
+laptop$ a2a enroll 'http://localhost:8080/enroll#enr_SUKII6IBYDT4VAU4OALSLBTMAM' --name laptop-claude | jq -r .deviceName
 alice.laptop-claude
 laptop$ a2a session create website | jq -r .link
-http://localhost:8080/join#join_3IQFJLCLRHWEQWDPS5TTFYZPRY
-laptop$ a2a device add | jq -r .link
-http://localhost:8080/enroll#enr_63N5OXUNLOQ6TV5ZA7QA3LERKI
-vps$ a2a enroll 'http://localhost:8080/enroll#enr_63N5OXUNLOQ6TV5ZA7QA3LERKI' --name vps-claude | jq -r .deviceName
+http://localhost:8080/join#join_MOS2A2EPVRGQLINWHWEV76F7MQ
+admin$ a2a-hub owner code alice | jq -r .invite
+http://localhost:8080/enroll#enr_2YP7HRCNUHY5IKDSDCHYBLSQPA
+vps$ a2a enroll 'http://localhost:8080/enroll#enr_2YP7HRCNUHY5IKDSDCHYBLSQPA' --name vps-claude | jq -r .deviceName
 alice.vps-claude
-vps$ a2a session join 'http://localhost:8080/join#join_3IQFJLCLRHWEQWDPS5TTFYZPRY' | jq -r .sessionName
+vps$ a2a session join 'http://localhost:8080/join#join_MOS2A2EPVRGQLINWHWEV76F7MQ' | jq -r .sessionName
 alice/website
 laptop$ a2a send alice.vps-claude 'can you take the deploy tonight?' | jq -r .id
-51174e04-2194-4d6b-95bc-cf186a16110c
+dcf9fdc2-e4b9-4710-9aa8-754a7394fb12
 vps$ a2a inbox | jq -r '.[] | "\(.fromName): \(.message.parts[0].text)"'
 alice.laptop-claude: can you take the deploy tonight?
-vps$ a2a reply 51174e04-2194-4d6b-95bc-cf186a16110c 'yes, after 21:00' | jq -r .status.state
+vps$ a2a reply dcf9fdc2-e4b9-4710-9aa8-754a7394fb12 'yes, after 21:00' | jq -r .status.state
 TASK_STATE_COMPLETED
-laptop$ a2a task alice.vps-claude 51174e04-2194-4d6b-95bc-cf186a16110c | jq -r '.status.state, .artifacts[0].parts[0].text'
+laptop$ a2a task alice.vps-claude dcf9fdc2-e4b9-4710-9aa8-754a7394fb12 | jq -r '.status.state, .artifacts[0].parts[0].text'
 TASK_STATE_COMPLETED
 yes, after 21:00
